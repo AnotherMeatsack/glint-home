@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.glint.launcher.tests">
+ <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
+ <application android:label="Glint Library test"/>
+ <instrumentation android:name="dev.glint.launcher.LibraryMotionCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.HomeHistoryCheck" android:targetPackage="dev.glint.launcher"/>
+</manifest>

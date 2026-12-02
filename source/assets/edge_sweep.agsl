@@ -1,0 +1,56 @@
+// Distance from the rim and distance along it are independent. That lets each
+// pixel shade itself in a single pass as the two heads travel from the camera.
+uniform float2 size;
+uniform float4 corners;
+uniform float inset;
+uniform float dp;
+uniform float origin;
+uniform float4 heads;
+uniform float2 camera;
+uniform float2 meeting;
+uniform float4 phase; // head distance, tail length, fade, travelled time fraction
+uniform float4 blooms; // camera radius and opacity, meeting radius and opacity
+layout(color) uniform half4 accent;
+layout(color) uniform half4 hot;
+uniform float strength;
+
+half4 main(float2 at) {
+    float l=inset, t=inset, r=size.x-inset, b=size.y-inset;
+    float tl=corners.x, tr=corners.y, br=corners.z, bl=corners.w;
+    float turn=1.57079633;
+    float rightStart=r-l-tl-tr + tr*turn;
+    float bottomStart=rightStart+b-t-tr-br + br*turn;
+    float leftStart=bottomStart+r-l-br-bl + bl*turn;
+    float perimeter=leftStart+b-t-bl-tl + tl*turn;
+    float along;
+    if (at.x>r-tr && at.y<t+tr) {
+        along=rightStart-tr*turn+tr*atan(at.x-(r-tr),(t+tr)-at.y);
+    } else if (at.x>r-br && at.y>b-br) {
+        along=bottomStart-br*turn+br*atan(at.y-(b-br),at.x-(r-br));
+    } else if (at.x<l+bl && at.y>b-bl) {
+        along=leftStart-bl*turn+bl*atan((l+bl)-at.x,at.y-(b-bl));
+    } else if (at.x<l+tl && at.y<t+tl) {
+        along=perimeter-tl*turn+tl*atan((t+tl)-at.y,(l+tl)-at.x);
+    } else {
+        float2 nearest=min(at-float2(l,t),float2(r,b)-at);
+        if (nearest.x<nearest.y) along=at.x<size.x*.5 ? leftStart+(b-bl)-at.y : rightStart+at.y-(t+tr);
+        else along=at.y<size.y*.5 ? at.x-(l+tl) : bottomStart+(r-br)-at.x;
+    }
+    float arc=abs(mod(along-origin+perimeter*.5,perimeter)-perimeter*.5);
+    float radius=at.x<size.x*.5 ? (at.y<size.y*.5 ? tl : bl) : (at.y<size.y*.5 ? tr : br);
+    float2 q=abs(at-size*.5)-(size*.5-inset-radius);
+    float radial=abs(length(max(q,0.))+min(max(q.x,q.y),0.)-radius);
+    float toHead=min(distance(at,heads.xy),distance(at,heads.zw));
+    float away=(arc>phase.x ? toHead : radial)/dp;
+    float rise=smoothstep(0.,1.,(arc-phase.x+phase.y)/max(1.,phase.y));
+    float trail=mix(.20,1.,rise)*phase.z*strength;
+    float halo=exp2(-away*.195)*trail;
+    float core=(1.-smoothstep(.58,1.35,away))*trail;
+    float spark=(1.-smoothstep(0.,15.*dp,toHead))*phase.z*strength*(phase.w<1. ? .78 : .4);
+    float launch=(1.-smoothstep(0.,max(1.,blooms.x),distance(at,camera)))*blooms.y;
+    float meet=(1.-smoothstep(0.,max(1.,blooms.z),distance(at,meeting)))*blooms.w;
+    float bright=clamp(max(core,max(spark,max(launch,meet))),0.,1.);
+    float alpha=clamp(max(halo,bright),0.,1.);
+    half3 color=mix(accent.rgb,hot.rgb,half(bright));
+    return half4(color*half(alpha),half(alpha));
+}

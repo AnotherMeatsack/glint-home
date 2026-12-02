@@ -1,0 +1,16 @@
+# Glint privacy
+
+You can use Home, app search and the widget stack without a Glint account or optional Android permissions. App search matches installed apps on the device as you type. Choosing **Search the web** opens a web search. Glint includes no advertising or analytics SDK.
+
+| Feature | Information used and who receives it |
+|---|---|
+| Home and Screen Time | Glint lists launchable apps and stores your layout locally. Optional usage access lets it show time spent in apps and suggest apps. |
+| Weather and daylight | The forecast uses Open-Meteo. Without location access, Home sends the coordinates of a reference city for your time zone. If you enable location, it sends coordinates rounded to 0.1° (roughly 10 km). Android’s geocoder may receive the rounded position to look up a place name. Searching for a city in Weather sends the typed place name to Open-Meteo. Daylight’s sun times use the time-zone reference locally. |
+| Calendar and Mail | Calendar access lets Glint display events from calendars already on the device. If you connect iCloud, Glint contacts Apple to sync the calendars or mail you choose. Mail you send goes through Apple to its recipients. Your app-specific password is encrypted on the phone. |
+| Live notifications | Optional notification access lets Glint display app names, notification text and media controls. If you select Reply, Android passes the text to the originating app for delivery. |
+| Accessibility and chat mirroring | The optional Edge service uses window layout to position the island and can scroll the foreground app when you tap it. The public build starts with chat mirroring off. Enabling **Mirror Claude & ChatGPT on Home** lets it read visible conversation titles and messages in those two apps. Turning it off clears the mirror cache. Replies you separately choose to keep have their own delete control. |
+| Workspace and Assistant | Phone drafts and kept replies are stored in Glint. An optional paired Mac can supply the title and status of a recent Codex task together with weekly allowance readings. If you pair a supported Mac workspace, sending a prompt or follow-up passes it to that Mac and its configured AI service. The separate Assistant tool sends your prompt and any source text you select to the provider you configure (OpenAI or Anthropic). Opening an installed chat app hands the request to that app. |
+| Glint Browser and News | Opening websites, searching the web and refreshing news contacts the selected sites, search engine or feed publishers. Glint Browser can request a site icon from the site or DuckDuckGo. Choosing page translation passes the URL to Google Translate. |
+| Photos and Watch | Photos uses Android media access to show the images you grant. Sharing hands the selection to the app you choose. Optional watch pairing exchanges supported updates and actions with your paired watch over Bluetooth. |
+
+Android can back up eligible app settings according to your device settings. Glint excludes its assistant credentials, mirror cache, workspace drafts and exchange files, and watch pairing preferences from Android app backup and device transfer. You can review permissions in **Android Settings → Apps → Glint**. Notification access, usage access and accessibility have their own Android settings.

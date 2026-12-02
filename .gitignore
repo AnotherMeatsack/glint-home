@@ -1,0 +1,4 @@
+source/build/
+*.keystore
+*.idsig
+.DS_Store

@@ -1,0 +1,7 @@
+<resources>
+ <string name="sc_search">Search</string><string name="sc_search_long">Search or ask</string>
+ <string name="sc_live">Live</string><string name="sc_live_long">Live notifications and now playing</string>
+ <string name="sc_ask">Ask Claude</string><string name="sc_ask_long">Ask Claude from Home</string>
+ <string name="sc_library">Library</string><string name="sc_library_long">Every app</string>
+ <string name="icloud_account">iCloud (Glint)</string>
+</resources>

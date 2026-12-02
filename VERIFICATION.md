@@ -1,0 +1,75 @@
+# How Glint 1.2 was checked
+
+## Release signature
+
+This candidate uses the existing public release key and version code 34. The public 1.1 preview used version code 13.
+
+- Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.2.apk`
+- Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
+
+If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.
+
+## Devices
+
+| Device | Android | What was checked |
+| --- | --- | --- |
+| Galaxy S25 Ultra (SM-S938U) | 17, One UI, 120 Hz | Personal edition installed in place. Recorded Library entry, scrolling, return and original grid placement. Earlier builds supplied the physical widget and carry evidence. |
+| Android emulator (arm64) | 12 (API 31) | Browser download, installer, first launch, app search, default Home switch and switch back |
+| Android emulator (arm64) | 13 (API 33) | Screenshots and demo captures, clean install, upgrade from 1.1, `LibraryMotionCheck` |
+
+## Automated check
+
+`source/tests/check-library.sh <emulator-serial>` builds and runs `LibraryMotionCheck` and `HomeHistoryCheck` on a disposable emulator. It:
+
+- samples the App Library reveal in both directions, confirming that folder cards and suggested-app-style icon pops reverse with the swipe while icons stay in their slots,
+- compares the large folder outline to an app icon scaled to the same size (same corner curve),
+- runs with Android animations both on and off,
+- exercises grouped undo/redo, persisted history, backup round trips, malformed backup rejection, bounded history and preservation of unrelated account settings using isolated test preferences.
+- checks horizontal-swipe ownership against a scrolling child, vertical direction locking, held drags, deliberate reversals and tiny release corrections.
+
+Glint 1.2 passed it on the Android 13 emulator: `result=passed`, `animated=true`.
+It also passed with animation disabled: `result=passed`, `animated=false`.
+
+## Candidate review
+
+On Android 13, a clean install offered search before the default-Home prompt. Both directions of the system Home chooser were exercised. Android Files created a JSON backup in Downloads. Selecting a changed backup previewed it, canceling left the arrangement alone, and confirmation applied the change. The restored state and its Undo survived a force-stop. A separate gesture test created a folder, restarted the launcher and opened it to verify both original apps. The Today shortcuts opened Android Messaging and Camera on this emulator.
+
+Android touch exploration exposed the Library search field and Close Library to accessibility focus. Opening Library hid the underlying Home Search. Activating Close returned to a reachable Home Search. Spoken TalkBack output and a complete reading order still need hands-on review.
+
+## Daylight and weather rendering
+
+With an instrumented Home view on the Android 13 emulator, the Notifications card produced 194 pre-draw callbacks in four seconds before the change and 92 after. The Daylight view was marked dirty 190 and 60 times respectively. For a synthetic cloudy sky, the new driver rendered 30 updates in two seconds with zero requests for high refresh. Covering the weather card with Library and navigating off-page stopped its clock. Returning resumed it, and the wake reveal still completed. Six pairs of hardware-rendered 256 × 512 images matched exactly between the old and new shaders with fixed inputs spanning clear, clouds, rain, storm, snow and fog.
+
+## Switcher refinements
+
+Build 19 adds a temporary Undo control for multi-app placement and Home removals, plus a one-time pickup hint. Persistent Undo remains available in Layout & recovery. A Safari alias result explains whether Android supplied the default browser or Glint found an available browser. Native name matches keep their regular presentation.
+
+Glint-owned scrolling lists and menus share resisted edge travel and a damped spring return. Page transitions, embedded web documents, text editors and Android system screens have their own gesture behavior. Workspace quota meters use the provider’s weekly remaining balance when available. If the paired Mac goes offline, the most recent valid reading is marked saved. The Android kit does not include the Mac service.
+
+## Delivered kit
+
+The ZIP was extracted and its checksums checked. Its Android source built independently; all unsigned APK payload entries matched the release APK. Build timestamps and signing container bytes can differ, so this is not a claim of byte-for-byte reproducible builds. The release-signed APK from the extracted download directory installed and launched on Android 13, and the installed base APK matched its SHA-256. No signing key or password is included.
+
+The packed Blender scene reopened and rendered with its screen image embedded and a relative image path. Local Markdown links and the complete kit, including compressed APK/JAR entries, were checked for private paths, identifiers and key material. The original emulator captures are included in `showcase/captures/`; physical-phone recordings and private test logs are excluded.
+
+## Known limits
+
+- Tested on one physical phone. Different displays, refresh rates and vibration motors may feel different.
+- No first-time iPhone switcher has yet installed it without help. Reports from that experience are the most useful feedback.
+- Android controls the lock screen, notifications shade, system navigation and app installs. Glint changes only the Home screen.
+- Reviewed 160% and 200% system text sizes: the weekday abbreviates without wrapping, both date digits fit horizontally, and date/calendar contents scroll in the fixed-size card when taller than it. AI actions stay visible; previews scroll. This is not complete large-text or TalkBack coverage.
+- An older-preview soak stopped on two consecutive-return-swipe assertions after 658 completed iterations. The build 17 signed APK passed 660 consecutive mixed scenarios on Android 13, with 66 runs apiece covering forward and reverse cross-page carry, cancellation, overflow, quick release, secondary-finger movement, duplicate pins, interruption, two consecutive return swipes and a held Library reversal. The reversal had to return to the original icon bounds at the same contact position.
+- An intermediate candidate completed 69 scenarios before the icon position differed during an interrupted swipe. A repeat with longer holds reached 119. An attached-view trace measured 5.5 px of column drift at the same injected contact position. In a diagnostic build using direct touch samples, sixteen consecutive instrumented reversals returned to identical measured transforms. The candidate limits direct sampling to Library entrance and applies the latest position once per display frame.
+- The earlier exit fix addresses child scroll ownership and tiny lift corrections in velocity estimates. A targeted series passed 20/20 double returns at gaps of 0, 12, 80, 150 and 200 ms (four repetitions each). Fresh, fling and early/late bounce exits also passed.
+- Android marked 333 of 789 frames late in a 12.38-second build 17 sample on the S25 Notifications Home page. The build 18 personal edition recorded 44 of 363 in 12.75 seconds and 51 of 375 in 13.28 seconds on the same page. A further 31.29-second window recorded 98 of 900 late frames. The notification contents and rotating status text changed between samples. Earlier build 17 samples had 446/799 and 453/814 late frames. All are short foreground observations with no injected gestures. Finger-to-screen latency, battery life and haptic feel require separate measurements.
+
+The AI card stops its refresh loop while hidden or while Home is in the background. Foreground/background transitions and saved/live status logic were checked without sending messages. These scheduling checks do not establish real-day battery use. Subtle haptic strengths are configured; whether they feel right requires in-hand feedback.
+
+## Capture details
+
+Screenshots and the demo video come from the Android 13 emulator with demonstration apps only. The Blender scene in `showcase/` renders the handset artwork. See [showcase/README.md](showcase/README.md).
+
+The two Library clips and Library still were recaptured during candidate review. The widget segment was recaptured for build 32. The search, pickup and gallery material uses earlier captures. The film demonstrates gestures. Recovery and optional connected workspaces are outside its scope.
+
+Build 21 limits pull-down search to the App Library page of folders. The short Library search recording shows that page, a search for Clock and the return swipe.

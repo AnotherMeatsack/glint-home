@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="dev.glint.launcher.icloud"
+    android:label="@string/icloud_account"
+    android:icon="@mipmap/studio_icon"
+    android:smallIcon="@mipmap/studio_icon"/>

@@ -1,0 +1,12 @@
+[
+  {
+    "file": "android-mail-1.6.7.jar",
+    "sha256": "12c4240aa3a4ccda37c49b4e6b880a797a21e03a4f8c7421a1b51e0db552b79c",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/mail/android-mail/1.6.7/android-mail-1.6.7.jar"
+  },
+  {
+    "file": "android-activation-1.6.7.jar",
+    "sha256": "285713b2b549f382f26a57919ecddc4c83d9755737969fb7c006c905322bb253",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/activation/android-activation/1.6.7/android-activation-1.6.7.jar"
+  }
+]

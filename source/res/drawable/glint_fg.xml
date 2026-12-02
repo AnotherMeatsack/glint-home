@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rendered from design/glint-icon/Glint.blend. Mark stays inside the adaptive-icon safe area. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/glint_sculpt" android:gravity="fill" android:filter="true"/>

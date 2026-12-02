@@ -1,0 +1,14 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+ <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/studio_icon" android:shortcutShortLabel="@string/sc_search" android:shortcutLongLabel="@string/sc_search_long">
+  <intent android:action="dev.glint.launcher.action.SEARCH" android:targetPackage="dev.glint.launcher" android:targetClass="dev.glint.launcher.HomeActivity"/>
+ </shortcut>
+ <shortcut android:shortcutId="live" android:enabled="true" android:icon="@mipmap/studio_icon" android:shortcutShortLabel="@string/sc_live" android:shortcutLongLabel="@string/sc_live_long">
+  <intent android:action="dev.glint.launcher.action.LIVE" android:targetPackage="dev.glint.launcher" android:targetClass="dev.glint.launcher.HomeActivity"/>
+ </shortcut>
+ <shortcut android:shortcutId="ask" android:enabled="true" android:icon="@mipmap/studio_icon" android:shortcutShortLabel="@string/sc_ask" android:shortcutLongLabel="@string/sc_ask_long">
+  <intent android:action="dev.glint.launcher.action.ASK" android:targetPackage="dev.glint.launcher" android:targetClass="dev.glint.launcher.HomeActivity"/>
+ </shortcut>
+ <shortcut android:shortcutId="library" android:enabled="true" android:icon="@mipmap/studio_icon" android:shortcutShortLabel="@string/sc_library" android:shortcutLongLabel="@string/sc_library_long">
+  <intent android:action="dev.glint.launcher.action.LIBRARY" android:targetPackage="dev.glint.launcher" android:targetClass="dev.glint.launcher.HomeActivity"/>
+ </shortcut>
+</shortcuts>

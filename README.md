@@ -1,0 +1,70 @@
+# Glint for Android
+
+![Glint Home on an Android phone](media/cover.jpg)
+
+If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
+
+**[Download Glint 1.2 for Android](downloads/Glint-1.2.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+
+See the [release notes and upgrade instructions](RELEASE-NOTES.md).
+
+## Try it on your phone
+
+1. Use an Android phone running **Android 12 or later**. On GitHub, open the APK link above and select **Download raw file**. Open the downloaded APK. Android may ask you to allow installs from that browser or file manager. You can turn that permission off again after installation.
+2. Open **Glint** and tap **Try app search**. Type the name of an app already on your phone. You can try the launcher before choosing a default.
+3. To keep it, hold an empty spot on Home, open **Settings → Set Glint as home screen**, and select Glint in Android. Your first page uses apps installed on your phone. The screenshots below show an emulator with a few more apps pinned.
+4. To return to Samsung’s home screen, open Android **Settings → Apps → Choose default apps → Home app → One UI Home**. On other devices, search Android Settings for **Home app** and choose your previous launcher. Its layout is kept separately.
+
+## Your widget stack
+
+A fresh install starts with Today, Weather, Notifications, Now Playing, Light and Focus. Drag the handle to the right of the card to switch widgets. Hold an empty spot on Home and tap **Widget** to add, remove or reorder cards, including widgets offered by your installed apps. Calendar, notification and other optional access can be enabled when you want those features.
+
+## Gestures to try
+
+| From | Gesture | Result |
+| --- | --- | --- |
+| Home | Pull down below the widgets, type an app name, then hold the result and slide it out | Place the app wherever you lift your finger. Try searching for “Safari” to find your Android browser. |
+| An app on Home | Hold and start moving it. Keep the first finger down and tap other icons with a second finger. Pause at the side of the page. | Carry the group across pages and release to place it. |
+| The App Library page | At the top, pull down to reveal Search and its keyboard. Reverse a short pull to cancel. Swipe up on a short results list, or tap Cancel. | Return to the page of folders. A swipe that starts below the top scrolls the page. Inside a folder, swipe to browse its apps. |
+| The top widget | Scroll inside a list to read its contents. Drag the side handle to move between widgets, or tap a dot. Drag a card directly when its content fits. | Move between cards without losing your place inside a list. |
+| The last app page | Swipe left slowly, pause midway, then move back | The Library folders fill as your finger moves. Tap a full-size icon to launch an app, or tap a folder’s background to open it. |
+
+| Home | App search | App Library |
+| --- | --- | --- |
+| ![Weather card and pinned apps](media/home.jpg) | ![A local search for Notes](media/search.jpg) | ![Apps grouped into Library folders](media/library.jpg) |
+
+### Find an app without losing your place
+
+| Open your folder | Pull down and type | Browse a Library category |
+| --- | --- | --- |
+| ![Everyday Home folder with four apps](media/everyday-folder.jpg) | ![Search for Clock from the Library page](media/library-page-search.jpg) | ![Expanded Utilities folder with its app labels visible](media/library-utilities.jpg) |
+
+[Watch the Library page search and return gesture](media/library-page-search.mp4).
+
+## What carries over
+
+Glint uses the apps already installed on your Android phone. You arrange your new pages yourself. For existing iCloud calendars, the optional iCloud connection takes an Apple app-specific password. Home and app search work without signing in. Android controls system navigation, the lock screen, notifications and installation.
+
+The optional Mac companion is outside this Android download.
+
+## Keep your arrangement
+
+To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Choose a new wallpaper in Android, use the current phone wallpaper, or switch back to Glint Daylight.
+
+Hold an empty spot on Home and open **Settings → Layout & recovery**. Undo or redo recent arrangements, or save a Home backup in Files. Restoring a backup shows a confirmation and keeps your previous arrangement in Undo. Backups include pages, folders, dock and app labels; widget connections, custom icon images, accounts and app data are separate. **Touch feedback** in Settings offers Off, Subtle (the default) and Standard, and honors Android’s touch-feedback setting.
+
+## Build and verify
+
+Install **JDK 17 or later**, Android SDK **Platform 36** and **Build Tools 36.1.0**. The shell build also uses Bash, Python 3 and zip. Set `ANDROID_SDK_ROOT` and `JAVA_HOME`, then run `bash source/build.sh`. Your locally signed development APK appears at `source/build/Glint.apk`. A development key signs only your own builds. For a release signed with your own key, set `GLINT_KEYSTORE` and export `GLINT_SIGNING_PASSWORD` before running the same command.
+
+On macOS, run `shasum -a 256 -c SHA256SUMS` from the extracted kit. On Linux use `sha256sum -c SHA256SUMS`. The release signer fingerprint, device checks and capture details are in [verification](VERIFICATION.md). The [bundled notices](THIRD-PARTY.md) cover third-party assets and libraries.
+
+## Give feedback
+
+For a gesture problem, include the phone model, Android version, system font size, refresh rate, and the exact movement that failed. A short recording of a test layout helps. Check recordings for notifications or other private content before sharing them.
+
+For geometry, motion and isolated layout-recovery regression checks, run `bash source/tests/check-library.sh emulator-5554` after building. Substitute your disposable emulator’s serial. The test compares the rendered folder silhouette against a scaled app icon and exercises a slow, reversible entrance. If you have an earlier private-preview APK of the public edition, Android may prompt you to choose your Home app again after upgrading. Re-enable any optional Glint services you used in that preview.
+
+The editable [Blender scene and demo sources](showcase/README.md) are included.
+
+Source is included for inspection and local builds. A license for Glint's own source has not yet been selected; the third-party components retain their listed licenses.
