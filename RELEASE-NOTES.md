@@ -22,7 +22,7 @@ From the top of the App Library page, pull down to reveal Search under your fing
 
 On supported pens, a spring outline settles around nearby icons and controls. A lock requests a short tick using your touch-feedback preference. Hover near the edge of a scrollable list and pause to start slowly, then move nearer the edge to scroll faster.
 
-The workspace has two tabs, Codex and Claude. Each opens its newest confirmed request first and otherwise shows the latest available update. Disconnected Mac requests are labelled saved. Home opens directly when Android starts the launcher on an unlocked phone.
+Each workspace tab opens its newest confirmed request first and otherwise shows the latest available update. Disconnected Mac requests are labelled saved. Home opens directly when Android starts the launcher on an unlocked phone.
 
 ## Installation and upgrades
 
