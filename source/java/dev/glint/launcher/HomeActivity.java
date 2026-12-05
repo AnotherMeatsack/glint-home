@@ -1112,7 +1112,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   static final Set<String> BROWSERS=new HashSet<>(Arrays.asList("com.android.chrome","com.sec.android.app.sbrowser"));
   boolean onHome(View v){for(View p=v;p!=null;p=p.getParent() instanceof View?(View)p.getParent():null)if(p==stage)return true;return false;}
   @Override public void launch(String pkg,View from){
-    if(pendingApp!=null)return;
+    if(pendingApp!=null||launched)return;
     if(pkg.equals("@tools")){openTools(from);return;}
     Intent intent;
     switch(pkg){
@@ -1139,10 +1139,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
           usage.edit().putInt(pkg,usage.getInt(pkg,0)+1).apply();launchingPkg=pkg;
           Rect bounds=null;if(from!=null&&from.isAttachedToWindow()){bounds=new Rect();from.getGlobalVisibleRect(bounds);}
           anticipate(from);
-          final Intent appIntent=intent;final Rect appBounds=bounds;ActivityOptions transition=options(from);
-          if(launchCard.getVisibility()==View.VISIBLE)transition=ActivityOptions.makeCustomAnimation(this,R.anim.app_return,R.anim.home_hold);
-          final ActivityOptions externalTransition=transition;
-          afterLaunchCard(()->{try{getSystemService(LauncherApps.class).startMainActivity(appIntent.getComponent(),android.os.Process.myUserHandle(),appBounds,externalTransition.toBundle());}catch(Exception e){try{startActivity(appIntent,externalTransition.toBundle());}catch(Exception failure){resetLaunch();toast("Couldn't open that");}}});return;
+          final Intent appIntent=intent;final Rect appBounds=bounds;
+          final ActivityOptions externalTransition=options(from);
+          dispatchLaunch(()->{try{getSystemService(LauncherApps.class).startMainActivity(appIntent.getComponent(),android.os.Process.myUserHandle(),appBounds,externalTransition.toBundle());}catch(Exception e){try{startActivity(appIntent,externalTransition.toBundle());}catch(Exception failure){resetLaunch();toast("Couldn't open that");}}});return;
         }
     }
     if(intent==null){Toast.makeText(this,"That app isn't available",Toast.LENGTH_SHORT).show();return;}
@@ -1153,27 +1152,20 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
   /** Start an activity growing out of the view that was tapped, with Home receding behind it. */
   void start(Intent intent,View from){
-    if(pendingApp!=null)return;
+    if(pendingApp!=null||launched)return;
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    if(intent.getComponent()!=null&&getPackageName().equals(intent.getComponent().getPackageName()))intent.putExtra(StudioMotion.HOME_LAUNCH,true);
     ActivityOptions o=options(from);
-    final ActivityOptions transition=launchCard.getVisibility()==View.VISIBLE?ActivityOptions.makeCustomAnimation(this,R.anim.app_return,R.anim.home_hold):o;
-    afterLaunchCard(()->openActivity(intent,transition));
+    dispatchLaunch(()->openActivity(intent,o));
   }
-  /** Let the same soft-close expansion finish before another process or a cold screen takes the UI thread. */
-  void afterLaunchCard(Runnable open){
+  /** Dispatch now: Android animates the ready app window from the icon in one compositor transition. */
+  void dispatchLaunch(Runnable open){
     recedeForLaunch();
-    if(launchCard.getVisibility()!=View.VISIBLE||!StudioMotion.enabled(this)){open.run();return;}
-    long began=SystemClock.uptimeMillis();
-    pendingApp=new Runnable(){public void run(){
-      if(!resumed||isFinishing()){cancelPendingApp();return;}
-      if(launchCard.t<.985f&&SystemClock.uptimeMillis()-began<650){launchCard.postOnAnimation(this);return;}
-      pendingApp=null;open.run();
-    }};launchCard.postOnAnimation(pendingApp);
+    open.run();
   }
   Runnable pendingApp;View launchSource;
   void openActivity(Intent intent,ActivityOptions options){
     try{startActivity(intent,options.toBundle());}catch(Exception e){resetLaunch();Toast.makeText(this,"Couldn't open that",Toast.LENGTH_SHORT).show();return;}
-    recedeForLaunch();
   }
   void cancelPendingApp(){
     if(pendingApp==null)return;
@@ -1215,8 +1207,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     String style=getSharedPreferences("appearance",0).getString("launch_style","scale");String pkg=launchingPkg;launchingPkg=null;
     if(from!=null&&from.isAttachedToWindow()&&StudioMotion.enabled(this)&&!style.equals("none")){
       if(style.equals("clip"))o=ActivityOptions.makeClipRevealAnimation(from,0,0,from.getWidth(),from.getHeight());
-      // iPhone: Home's card grows out of the icon and the app appears on it (see LaunchCard).
-      else{o=ActivityOptions.makeCustomAnimation(this,R.anim.app_reveal,R.anim.home_hold);expandFrom(from,pkg);}
+      // Keep the icon origin, but animate the real window. A Home-drawn placeholder followed by
+      // an app fade produces a stop at full size and a second start, especially on cold launches.
+      else o=ActivityOptions.makeScaleUpAnimation(from,0,0,from.getWidth(),from.getHeight());
     }else o=StudioMotion.enabled(this)&&!style.equals("none")?ActivityOptions.makeBasic():ActivityOptions.makeCustomAnimation(this,0,0);
     if(Build.VERSION.SDK_INT>=33)o.setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON);
     return o;

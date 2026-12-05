@@ -1,11 +1,11 @@
-# How Glint 1.2 was checked
+# Glint verification history
 
 ## Release signature
 
-This candidate uses the existing public release key and version code 36. The public 1.1 preview used version code 13.
+Version 1.3.1 uses the existing public release key and version code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
-- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.2.apk`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.3.1.apk`
 - Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
 
 If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.
@@ -81,3 +81,11 @@ On Android 12, focused instrumentation checked deliberate icon pickup, Home/dock
 Live Oxnard and Los Angeles searches and forecasts succeeded using the U.S. National Weather Service fallback when Open-Meteo returned a quota error. Search remained available with the forecast worker pool occupied. The fallback supplies hourly and daily forecasts; unsupported details are omitted.
 
 The updater validates package identity, version, SHA-256 and the installed signing certificate before offering the APK to Android's installer. Personal builds use a separately configured private feed and retain their application identity. Android requires the owner's installation permission and confirmation.
+
+## Version 1.3.1 launch correction
+
+The 1.3 baseline failed the new launch regression because the app remained queued behind a separate Home-drawn expansion. A recording showed the icon-colored plate filling the screen before Calculator appeared. The corrected build uses a single Android window animation from the tapped icon, with no placeholder wait. Glint screens respect that supplied entrance instead of applying a second centered enlargement.
+
+On the Android 12 emulator, the new launch check passed 84 assertions across 12 launches and returns: five external-app icon positions, Calculator cold/warm entry, Clock, clip reveal, no animation and Reduce Motion. Home paused 8–20 ms after dispatch in that run; this measures activity dispatch, not first-pixel latency or sustained physical frame pacing. Before/after recordings were inspected.
+
+Re-run against a development-signed exported source with `bash source/tests/check-launch.sh source emulator-5584`. The runner refuses a physical-device serial. It restores its appearance preferences. The older media demonstrates the launcher gestures; its launch animation predates this correction.

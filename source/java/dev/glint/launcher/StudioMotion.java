@@ -5,6 +5,7 @@ import android.os.PowerManager;
 import android.view.*;
 /** Shared motion policy. Honours Android animation settings, battery saver and the Reduced Motion switch. */
 final class StudioMotion {
+ static final String HOME_LAUNCH="dev.glint.launcher.HOME_LAUNCH";
  static boolean enabled(Context c){if(c==null)return ValueAnimator.areAnimatorsEnabled();return ValueAnimator.areAnimatorsEnabled()&&!c.getSharedPreferences("appearance",0).getBoolean("reduce_motion",false)&&!c.getSystemService(PowerManager.class).isPowerSaveMode();}
  /** Battery saver keeps essential motion but drops sensors, blur and ambient loops. */
  static boolean rich(Context c){return enabled(c)&&!c.getSystemService(PowerManager.class).isPowerSaveMode();}
@@ -18,11 +19,14 @@ final class StudioMotion {
  }
  static android.os.Bundle launchOptions(android.app.Activity a){return android.app.ActivityOptions.makeCustomAnimation(a,0,0).toBundle();}
  static void activity(android.app.Activity a){
+  // Home supplies an icon-origin window transition. Do not replace it with this screen's
+  // centered 0.96 -> 1 entrance, which creates a second enlargement at the handoff.
+  boolean fromHome=a.getIntent()!=null&&a.getIntent().getBooleanExtra(HOME_LAUNCH,false);
   if(android.os.Build.VERSION.SDK_INT<34){
-   a.overridePendingTransition(enabled(a)?R.anim.app_open:0,enabled(a)?R.anim.app_hold:0);
+   if(!fromHome)a.overridePendingTransition(enabled(a)?R.anim.app_open:0,enabled(a)?R.anim.app_hold:0);
    return;
   }
-  a.overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_OPEN,enabled(a)?R.anim.app_open:0,enabled(a)?R.anim.app_hold:0);
+  if(!fromHome)a.overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_OPEN,enabled(a)?R.anim.app_open:0,enabled(a)?R.anim.app_hold:0);
   a.overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE,enabled(a)?R.anim.app_return:0,enabled(a)?R.anim.app_close:0);
  }
  static void insets(View root,int horizontal,int top,int bottom){float density=root.getResources().getDisplayMetrics().density;root.setPadding(Math.round(horizontal*density),Math.round(top*density),Math.round(horizontal*density),Math.round(bottom*density));root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(Math.round(horizontal*density)+safe.left,Math.round(top*density)+safe.top,Math.round(horizontal*density)+safe.right,Math.round(bottom*density)+safe.bottom);return insets;});root.requestApplyInsets();}
