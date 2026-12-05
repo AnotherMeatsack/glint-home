@@ -17,6 +17,8 @@ final class BounceScroll extends ScrollView {
   private boolean searchPull;
   private float startX,startY;
 
+  void immediateEdgeReversal(boolean enabled) { cushion.immediateReversal = enabled; }
+
   void onTopPull(java.util.function.Supplier<SearchPanel> action) { topPull = action; }
 
   BounceScroll(Context context) {

@@ -4,7 +4,7 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.2 for Android](downloads/Glint-1.2.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.3 for Android](downloads/Glint-1.3.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 
@@ -19,6 +19,8 @@ See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 
 A fresh install starts with Today, Weather, Notifications, Now Playing, Light and Focus. Drag the handle to the right of the card to switch widgets. Hold an empty spot on Home and tap **Widget** to add, remove or reorder cards, including widgets offered by your installed apps. Calendar, notification and other optional access can be enabled when you want those features.
 
+Slide directly along the widget dots to select a card. Hold a widget and choose **Edit Stack** to drag widget names into order. Pinch inward on Home, or hold an empty spot and tap **Pages**, to see miniature pages. Drag previews to reorder, use the checkboxes to hide or show pages, and tap a preview for deletion or navigation. At least one page stays visible.
+
 ## Gestures to try
 
 | From | Gesture | Result |
@@ -27,7 +29,7 @@ A fresh install starts with Today, Weather, Notifications, Now Playing, Light an
 | An app on Home | Hold and start moving it. Keep the first finger down and tap other icons with a second finger. Pause at the side of the page. | Carry the group across pages and release to place it. |
 | The App Library page | At the top, pull down to reveal Search and its keyboard. Reverse a short pull to cancel. Swipe up on a short results list, or tap Cancel. | Return to the page of folders. A swipe that starts below the top scrolls the page. Inside a folder, swipe to browse its apps. |
 | The top widget | Scroll inside a list to read its contents. Drag the side handle to move between widgets, or tap a dot. Drag a card directly when its content fits. | Move between cards without losing your place inside a list. |
-| The last app page | Swipe left slowly, pause midway, then move back | The Library folders fill as your finger moves. Tap a full-size icon to launch an app, or tap a folder’s background to open it. |
+| The last app page | Swipe left slowly, pause midway, then move back | The Library slides in with its folders already in place. Tap a full-size icon to launch an app, or tap a folder’s background to open it. |
 
 | Home | App search | App Library |
 | --- | --- | --- |
@@ -51,7 +53,17 @@ The optional Mac companion is outside this Android download.
 
 To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Choose a new wallpaper in Android, use the current phone wallpaper, or switch back to Glint Daylight.
 
+Swipe across icons to turn Home pages, including while editing. To move an icon, hold still on its artwork until it lifts, then drag it between Home and the dock or sideways to reorder the dock. Neighbors make room as you drag. An empty dock accepts apps; a full dock keeps your layout unchanged. Moves are recorded in Settings → Layout & recovery without pop-up bars or drag coaching.
+
+Hold any dock icon and choose **Change Dock App** or **Edit Dock**. **Settings → Dock apps** also lets you add, replace, remove and reorder up to five apps. Dock edits persist across restarts and support layout Undo and Redo. Removing every dock app leaves the dock empty; Reset dock restores the defaults.
+
+**Settings → Icon pack** lists installed ADW / Nova-compatible packs. Standard `appfilter.xml` mappings and daily calendar icons are supported. Pack artwork appears on Home, the dock, Search and the App Library; unmatched apps retain Glint icons and individual photo icons take priority. Dynamic clock layers and pack-generated fallback masks are not applied. Glint icons restores the built-in appearance.
+
 Hold an empty spot on Home and open **Settings → Layout & recovery**. Undo or redo recent arrangements, or save a Home backup in Files. Restoring a backup shows a confirmation and keeps your previous arrangement in Undo. Backups include pages, folders, dock and app labels; widget connections, custom icon images, accounts and app data are separate. **Touch feedback** in Settings offers Off, Subtle (the default) and Standard, and honors Android’s touch-feedback setting.
+
+## Updates
+
+Open **Glint Settings → Glint updates** to check GitHub Releases, download a verified update, and open Android’s update installer. Android may first ask you to allow Glint to install updates. Your existing layout and app data stay in place. There are no update popups while you use Home.
 
 ## Build and verify
 

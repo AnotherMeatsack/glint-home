@@ -2,7 +2,7 @@
 
 ## Release signature
 
-This candidate uses the existing public release key and version code 34. The public 1.1 preview used version code 13.
+This candidate uses the existing public release key and version code 36. The public 1.1 preview used version code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
 - Check it yourself: `apksigner verify --print-certs downloads/Glint-1.2.apk`
@@ -22,7 +22,7 @@ If you build from source without the release key, your APK gets your own develop
 
 `source/tests/check-library.sh <emulator-serial>` builds and runs `LibraryMotionCheck` and `HomeHistoryCheck` on a disposable emulator. It:
 
-- samples the App Library reveal in both directions, confirming that folder cards and suggested-app-style icon pops reverse with the swipe while icons stay in their slots,
+- samples the App Library reveal in both directions, confirming that folder cards and icons keep their size and opacity throughout the swipe,
 - compares the large folder outline to an app icon scaled to the same size (same corner curve),
 - runs with Android animations both on and off,
 - exercises grouped undo/redo, persisted history, backup round trips, malformed backup rejection, bounded history and preservation of unrelated account settings using isolated test preferences.
@@ -73,3 +73,11 @@ Screenshots and the demo video come from the Android 13 emulator with demonstrat
 The two Library clips and Library still were recaptured during candidate review. The widget segment was recaptured for build 32. The search, pickup and gallery material uses earlier captures. The film demonstrates gestures. Recovery and optional connected workspaces are outside its scope.
 
 Build 21 limits pull-down search to the App Library page of folders. The short Library search recording shows that page, a search for Clock and the return swipe.
+
+## Version 1.3 checks
+
+On Android 12, focused instrumentation checked deliberate icon pickup, Home/dock transfer, full-dock rejection, cancellation, empty dock persistence, press tint cleanup, and Library recovery. Widget resize checks covered supported sizes, app preservation, cancellation, actual corner gestures, widget content redraw and unclipped dock artwork. Launch tests opened Android Settings from five icon positions and verified the expansion completed before handoff. These tests do not establish TikTok rendering performance on every device.
+
+Live Oxnard and Los Angeles searches and forecasts succeeded using the U.S. National Weather Service fallback when Open-Meteo returned a quota error. Search remained available with the forecast worker pool occupied. The fallback supplies hourly and daily forecasts; unsupported details are omitted.
+
+The updater validates package identity, version, SHA-256 and the installed signing certificate before offering the APK to Android's installer. Personal builds use a separately configured private feed and retain their application identity. Android requires the owner's installation permission and confirmation.

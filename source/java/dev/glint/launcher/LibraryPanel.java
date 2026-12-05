@@ -32,12 +32,7 @@ final class LibraryPanel extends Overlay {
   final int tileW,iconPx,miniPx;
   String folderSig="";int foldersFor=-1;boolean foldersLoaded;
   View[] cells=new View[0];
-  final boolean animateFolders;
   boolean listMode;Expanded expanded;Overlay.IconMenu menu;
-  long entranceStarted=-1;
-  boolean entranceFramePosted;
-  final Runnable entranceFrame=()->{entranceFramePosted=false;if(isAttachedToWindow()&&!listMode)cascade(Glint.clamp(p,0,1));};
-
   // Take unbatched contact positions, but update the glass and folder views once per display frame.
   private float dragPosition;
   private boolean dragFramePending;
@@ -51,7 +46,7 @@ final class LibraryPanel extends Overlay {
     removeCallbacks(dragFrame);dragFramePending=false;progress.snapQuiet(dragPosition);
   }
   LibraryPanel(Context c,Host host){
-    super(c);this.host=host;animateFolders=StudioMotion.enabled(c);recede=0f;   // Home doesn't recede: it slides away to the left, page-like (HomeActivity.applyFocus)
+    super(c);this.host=host;recede=0f;   // Home doesn't recede: it slides away to the left, page-like (HomeActivity.applyFocus)
     setBackgroundColor(0);
     int gutter=Glint.dp(c,22),gap=Glint.dp(c,22);
     tileW=Math.max(Glint.dp(c,120),(getResources().getDisplayMetrics().widthPixels-2*gutter-gap)/2);
@@ -81,7 +76,7 @@ final class LibraryPanel extends Overlay {
     FrameLayout body=new FrameLayout(c);column.addView(body,new FrameLayout.LayoutParams(-1,-1));
     // Scroll edge: the page darkens softly toward the top so the status bar and the bar stay calm over busy icons.
     edgeFade=new View(c);edgeFade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xD90A0A0C,0x990A0A0C,0x330A0A0C,0x000A0A0C}));
-    edgeFade.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);column.addView(edgeFade,new FrameLayout.LayoutParams(-1,Glint.dp(c,140),Gravity.TOP));
+    edgeFade.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(edgeFade,0,new FrameLayout.LayoutParams(-1,Glint.dp(c,140),Gravity.TOP));edgeFade.setAlpha(0);
     column.addView(head,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));head.setClipChildren(false);head.setClipToPadding(false);column.setClipChildren(false);
     shelfScroll=new BounceScroll(c);shelfScroll.onTopPull(()->host.beginLibrarySearch(this));shelfScroll.setVerticalScrollBarEnabled(false);shelfScroll.setClipToPadding(false);
     shelf=new LinearLayout(c);shelf.setOrientation(LinearLayout.VERTICAL);shelf.setPadding(gutter,Glint.dp(c,8),gutter,Glint.dp(c,24));
@@ -162,7 +157,6 @@ final class LibraryPanel extends Overlay {
       field.setFocusable(true);field.setFocusableInTouchMode(true);focusField();
     }else{
       field.setText("");hideKeyboard();field.clearFocus();field.setFocusable(false);field.setFocusableInTouchMode(false);
-      cascade(animateFolders?Glint.clamp(p,0,1):1);
       fade(shelfScroll,1);fade(listHost,0);cancel.setVisibility(GONE);doneGlass.setVisibility(VISIBLE);
       list.setSelection(0);
     }
@@ -209,7 +203,6 @@ final class LibraryPanel extends Overlay {
       row.addView(cell,lp);
     }
     if(folders.size()%2==1){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,1,1);lp.leftMargin=gap/2;row.addView(new View(c),lp);}
-    cascade(animateFolders?Glint.clamp(p,0,1):1);
   }
 
   /** One folder: the glass tile and its name. */
@@ -224,30 +217,7 @@ final class LibraryPanel extends Overlay {
     return cell;
   }
 
-  /** Mirror Today View's card reveal, with Suggestions' icon pop controlled by the swipe. */
-  void cascade(float v){
-    long now=android.os.SystemClock.uptimeMillis();
-    boolean timed=animateFolders&&isAttachedToWindow();
-    if(v<=0){entranceStarted=-1;removeCallbacks(entranceFrame);entranceFramePosted=false;}
-    if(timed&&v>=.3f&&entranceStarted<0&&cells.length>0)entranceStarted=now;
-    for(int i=0;i<cells.length;i++){
-      View cell=cells[i];
-      PageReveal.card(cell,i,v,animateFolders);
-      FolderTile tile=(FolderTile)((LinearLayout)cell).getChildAt(0);
-      // Each column starts filling when it first crosses the screen edge. The thumb
-      // controls the artwork itself, including when the user pauses or reverses.
-      float first=((i&1)==0?.32f:.67f)+Math.min(3,i>>1)*.025f;
-      float fill=Glint.clamp((v-first)/(1-first),0,1);
-      long elapsed=timed?(entranceStarted<0?-1:now-entranceStarted-70-(i&1)*75-Math.min(3,i>>1)*35):Long.MAX_VALUE;
-      tile.populate(animateFolders?fill:1,elapsed);
-    }
-    // A quick swipe can finish before the new folder views have drawn once. Keep the
-    // Suggestions-style pop visible in real time; swipe progress still bounds every icon.
-    if(timed&&v>0&&entranceStarted>=0&&now-entranceStarted<1100&&!entranceFramePosted){
-      entranceFramePosted=true;postOnAnimation(entranceFrame);
-    }
-  }
-  @Override protected void onDetachedFromWindow(){removeCallbacks(dragFrame);dragFramePending=false;removeCallbacks(entranceFrame);entranceFramePosted=false;entranceStarted=-1;if(vt!=null){vt.recycle();vt=null;}super.onDetachedFromWindow();}
+  @Override protected void onDetachedFromWindow(){removeCallbacks(dragFrame);dragFramePending=false;if(vt!=null){vt.recycle();vt=null;}super.onDetachedFromWindow();}
 
   void expand(FolderTile t){
     if(expanded!=null||closing||listMode||t.folder.apps.isEmpty())return;
@@ -356,9 +326,8 @@ final class LibraryPanel extends Overlay {
     // Like iPhone's App Library: a page that slides in 1:1 with the finger (Home slides out the other way), and
     // rubber-bands if you keep pulling past it.
     float k=Math.max(0,Math.min(1,v));
-    setBackgroundColor(Color.argb(Math.round(190*k),0,0,0));
+    setBackgroundColor(Color.argb(Math.round(190*k),0,0,0));edgeFade.setAlpha(k);
     column.setTranslationX(v>=1?-(v-1)*getWidth():(1-k)*getWidth());column.setAlpha(expanded==null?1:1-Glint.clamp(expanded.m,0,1));
-    if(animateFolders&&!listMode)cascade(k);
     if(expanded!=null){expanded.setTranslationX(column.getTranslationX());}
   }
   /** iOS's rubber band, in page widths: resistance grows the further you pull. */
@@ -398,21 +367,6 @@ final class LibraryPanel extends Overlay {
         addView(cluster);
       }
       setContentDescription(f.name);setOnClickListener(v->expand(this));
-    }
-    void populate(float amount,long elapsed){
-      for(int slot=0;slot<getChildCount();slot++){
-        View icon=getChildAt(slot);
-        float progress=Glint.clamp((amount-slot*.045f)/(1-slot*.045f),0,1);
-        float pop=PageReveal.POP.at(progress),fade=PageReveal.FADE.at(progress);
-        if(elapsed!=Long.MAX_VALUE){
-          float timedPop=PageReveal.POP.afterMillis(elapsed-slot*55);
-          pop=progress>=1?timedPop:Math.min(pop,timedPop);
-          fade=Math.min(fade,PageReveal.FADE.afterMillis(elapsed-slot*55));
-        }
-        float scale=PageReveal.POP_START+(1-PageReveal.POP_START)*pop;
-        icon.setScaleX(scale);icon.setScaleY(scale);
-        icon.setAlpha(Glint.clamp(fade,0,1));
-      }
     }
     float cornerRadius(){return Squircle.iconRadius(getWidth());}
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){

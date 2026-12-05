@@ -20,6 +20,12 @@ final class WeatherData {
   static final String PREFS="weather_app";
   static final long FRESH=30*60_000L,HOUR=3_600_000L,DAY=86_400_000L;
   static final ExecutorService IO=Executors.newFixedThreadPool(3,r->{Thread t=new Thread(r,"Weather");t.setPriority(Thread.NORM_PRIORITY-1);return t;});
+  static final ExecutorService SEARCH=Executors.newFixedThreadPool(2);
+  static final Object SEARCH_LOCK=new Object();
+  static HttpURLConnection searchConnection;
+  static final Map<String,ArrayList<Place>> searchCache=new LinkedHashMap<>();
+  static volatile long forecastBackoff;
+  static final Set<String> airPending=new HashSet<>();
   static final Handler MAIN=new Handler(Looper.getMainLooper());
 
   // ==========================================================================================
@@ -133,7 +139,7 @@ final class WeatherData {
   // ==========================================================================================
 
   static final class Forecast {
-    Place place;long fetched;int offset;   // seconds east of UTC (Open-Meteo's fixed offset for the response)
+    Place place;String summary="";boolean limited;long fetched;int offset;   // seconds east of UTC (Open-Meteo's fixed offset for the response)
     // Now
     float temp,feels,hum,dew,wind,dir,gust,pres,vis,uv,cloud,precip;int code=-1;boolean day=true;
     // Hourly, from local midnight yesterday (24 per day: the response uses one fixed offset)
@@ -150,7 +156,7 @@ final class WeatherData {
     int nowHour(){return hourAt(System.currentTimeMillis());}
     int dayAt(long t){if(days==0)return 0;int i=(int)Math.floor((t-dt[0])/(double)DAY);return Math.max(0,Math.min(days-1,i));}
     int today(){return dayAt(System.currentTimeMillis());}
-    int dayOfHour(int h){return Math.max(0,Math.min(days-1,h/24));}
+    int dayOfHour(int h){return n==0?0:dayAt(ht[Math.max(0,Math.min(n-1,h))]);}
     /** Minutes past local midnight, now. */
     int localMinutes(){long l=System.currentTimeMillis()+offset*1000L;return (int)(((l%DAY)+DAY)%DAY/60000L);}
     float lowOf(int from,int count){float v=Float.MAX_VALUE;for(int d=from;d<Math.min(days,from+count);d++)v=Math.min(v,dMin[d]);return v;}
@@ -180,7 +186,7 @@ final class WeatherData {
   static int[] ints(JSONObject o,String k,int n){int[] a=new int[n];JSONArray arr=o==null?null:o.optJSONArray(k);for(int i=0;i<n;i++)a[i]=arr==null||i>=arr.length()?0:arr.optInt(i,0);return a;}
 
   static Forecast parse(JSONObject j,JSONObject air,Place place,long fetched){
-    Forecast f=new Forecast();f.place=place;f.fetched=fetched;f.offset=j.optInt("utc_offset_seconds",0);int off=f.offset;
+    Forecast f=new Forecast();f.limited="nws".equals(j.optString("provider"));f.place=place;f.fetched=fetched;f.offset=j.optInt("utc_offset_seconds",0);int off=f.offset;
     JSONObject h=j.optJSONObject("hourly");
     if(h!=null){
       JSONArray t=h.optJSONArray("time");int n=t==null?0:t.length();f.n=n;f.ht=new long[n];f.hHour=new int[n];
@@ -206,7 +212,7 @@ final class WeatherData {
     if(q!=null){JSONArray t=q.optJSONArray("time");int n=t==null?0:t.length();f.m=n;f.mt=new long[n];for(int i=0;i<n;i++)f.mt[i]=local(t.optString(i),off);f.mp=floats(q,"precipitation",n);}
     JSONObject c=j.optJSONObject("current");
     if(c!=null&&f.n>0){
-      int i=f.nowHour();
+      f.summary=c.optString("summary","");int i=f.nowHour();
       f.code=c.optInt("weather_code",f.hCode[i]);f.temp=(float)c.optDouble("temperature_2m",f.hTemp[i]);f.feels=(float)c.optDouble("apparent_temperature",f.hFeels[i]);
       f.hum=(float)c.optDouble("relative_humidity_2m",f.hHum[i]);f.wind=(float)c.optDouble("wind_speed_10m",f.hWind[i]);f.dir=(float)c.optDouble("wind_direction_10m",f.hDir[i]);
       f.gust=(float)c.optDouble("wind_gusts_10m",f.hGust[i]);f.pres=(float)c.optDouble("pressure_msl",f.hPres[i]);f.cloud=(float)c.optDouble("cloud_cover",f.hCloud[i]);
@@ -240,13 +246,21 @@ final class WeatherData {
 
   static String get(String url)throws IOException{
     HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
-    h.setConnectTimeout(8000);h.setReadTimeout(12000);h.setRequestProperty("User-Agent","Glint");h.setUseCaches(false);
+    h.setConnectTimeout(8000);h.setReadTimeout(12000);h.setRequestProperty("User-Agent","Glint/1.3 (https://github.com/AnotherMeatsack/glint-home)");h.setUseCaches(false);
     try{
       int code=h.getResponseCode();if(code!=200)throw new IOException("HTTP "+code);
       ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[16384];
       try(InputStream in=h.getInputStream()){int r;while((r=in.read(buf))>0){out.write(buf,0,r);if(out.size()>4<<20)throw new IOException("Too large");}}
       return out.toString("UTF-8");
     }finally{h.disconnect();}
+  }
+
+  static String fetchForecast(double lat,double lon)throws Exception{
+    Exception primary=null;
+    if(System.currentTimeMillis()>=forecastBackoff)try{
+      try{return get(forecastUrl(lat,lon,true));}catch(IOException e){if(String.valueOf(e.getMessage()).contains("400"))return get(forecastUrl(lat,lon,false));throw e;}
+    }catch(Exception e){primary=e;if(String.valueOf(e.getMessage()).contains("429"))forecastBackoff=System.currentTimeMillis()+30*60_000;}
+    try{return NwsWeather.forecast(lat,lon);}catch(Exception fallback){if(primary!=null)throw primary;throw fallback;}
   }
 
   /** The cached forecast for a place (any age), parsed once; null when there is none. */
@@ -288,10 +302,11 @@ final class WeatherData {
       if(force||stale||!s.contains("f:"+id)){
         try{
           String fj;
-          try{fj=get(forecastUrl(lat,lon,true));}catch(IOException e){if(String.valueOf(e.getMessage()).contains("400"))fj=get(forecastUrl(lat,lon,false));else throw e;}
-          String aj=null;try{aj=get(airUrl(lat,lon));}catch(Exception ignored){}
+          fj=fetchForecast(lat,lon);
+          String aj=s.getString("a:"+id,null);
           JSONObject fo=new JSONObject(fj),ao=aj==null?null:new JSONObject(aj);
           long now=System.currentTimeMillis();
+          Forecast verified=parse(fo,ao,p,now);if(!verified.valid())throw new IOException("Forecast data is temporarily unavailable");
           SharedPreferences.Editor e=s.edit().putString("f:"+id,fj).putLong("t:"+id,now);if(aj!=null)e.putString("a:"+id,aj);
           if(here)e.putFloat("hf_lat",(float)lat).putFloat("hf_lon",(float)lon);
           e.apply();
@@ -304,18 +319,29 @@ final class WeatherData {
       }
       Forecast out=result;
       MAIN.post(()->{place.run();if(out!=null)out.place=p;done.done(out);});
+      if(out!=null&&!out.limited&&System.currentTimeMillis()-s.getLong("air_attempt:"+id,0)>=FRESH){
+        boolean fetch;synchronized(airPending){fetch=airPending.add(id);}if(fetch){s.edit().putLong("air_attempt:"+id,System.currentTimeMillis()).apply();IO.execute(()->{try{String raw=get(airUrl(flat,flon));JSONObject air=new JSONObject(raw).optJSONObject("current");if(air!=null){float aqi=(float)air.optDouble("us_aqi",-1),pm=(float)air.optDouble("pm2_5",-1);s.edit().putString("a:"+id,raw).apply();MAIN.post(()->{out.aqi=aqi;out.pm25=pm;done.done(out);});}}catch(Exception ignored){}finally{synchronized(airPending){airPending.remove(id);}}});}
+      }
     });
+  }
+
+  static String searchGet(String url,int token)throws IOException{
+    HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();connection.setConnectTimeout(4000);connection.setReadTimeout(5000);connection.setRequestProperty("User-Agent","Glint/1.3");
+    synchronized(SEARCH_LOCK){if(token!=searches.get()){connection.disconnect();throw new InterruptedIOException();}searchConnection=connection;}
+    try{if(connection.getResponseCode()!=200)throw new IOException("City search is temporarily unavailable");try(InputStream in=connection.getInputStream()){return new String(HomeImport.read(in,1<<20),java.nio.charset.StandardCharsets.UTF_8);}}finally{synchronized(SEARCH_LOCK){if(searchConnection==connection)searchConnection=null;}connection.disconnect();}
   }
 
   static final java.util.concurrent.atomic.AtomicInteger searches=new java.util.concurrent.atomic.AtomicInteger();
   /** City search. Only the typed text is sent. Results arrive on the main thread; stale searches are dropped. */
   static void search(String text,Found found){
-    int token=searches.incrementAndGet();String q=text.trim();
+    int token;HttpURLConnection old;synchronized(SEARCH_LOCK){token=searches.incrementAndGet();old=searchConnection;searchConnection=null;}if(old!=null)old.disconnect();String q=text.trim();
     if(q.length()<2){found.found(new ArrayList<>());return;}
-    IO.execute(()->{
+    final String key=q.toLowerCase(Locale.ROOT);synchronized(searchCache){ArrayList<Place> cached=searchCache.get(key);if(cached!=null){found.found(new ArrayList<>(cached));return;}}
+    SEARCH.execute(()->{
+      if(token!=searches.get())return;
       ArrayList<Place> out=new ArrayList<>();
       try{
-        JSONObject j=new JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=12&language=en&format=json&name="+URLEncoder.encode(q,"UTF-8")));
+        JSONObject j=new JSONObject(searchGet("https://geocoding-api.open-meteo.com/v1/search?count=12&language=en&format=json&name="+URLEncoder.encode(q,"UTF-8"),token));
         JSONArray a=j.optJSONArray("results");
         for(int i=0;a!=null&&i<a.length();i++){
           JSONObject o=a.getJSONObject(i);Place p=new Place();p.name=o.optString("name");
@@ -325,6 +351,7 @@ final class WeatherData {
           if(!p.name.isEmpty()&&p.located())out.add(p);
         }
       }catch(Exception e){android.util.Log.i("GlintWeather","search failed: "+e);}
+      if(!out.isEmpty())synchronized(searchCache){if(searchCache.size()>=24)searchCache.remove(searchCache.keySet().iterator().next());searchCache.put(key,new ArrayList<>(out));}
       MAIN.post(()->{if(token==searches.get())found.found(out);});
     });
   }

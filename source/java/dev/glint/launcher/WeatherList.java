@@ -59,7 +59,7 @@ final class WeatherList extends FrameLayout {
     search.setOnFocusChangeListener((v,has)->{if(has)beginSearch();});
     search.addTextChangedListener(new TextWatcher(){
       @Override public void beforeTextChanged(CharSequence s,int a,int b,int k){}
-      @Override public void onTextChanged(CharSequence s,int a,int b,int k){removeCallbacks(runSearch);postDelayed(runSearch,320);}
+      @Override public void onTextChanged(CharSequence s,int a,int b,int k){removeCallbacks(runSearch);postDelayed(runSearch,180);}
       @Override public void afterTextChanged(Editable e){}
     });
     search.setOnEditorActionListener((v,id,e)->{removeCallbacks(runSearch);doSearch();hideKeyboard();return true;});

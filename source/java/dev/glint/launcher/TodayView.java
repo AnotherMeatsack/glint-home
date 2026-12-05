@@ -72,6 +72,7 @@ final class TodayView extends FrameLayout {
     screenTime=new ScreenTime();add(screenTime.card);
     Collections.addAll(lives,weather,suggestions,messages,mail,sun,assistants,compass,battery,upNext,nowPlaying,screenTime);
 
+    configureWidgetPage();
     // Cards scrolling up fade away beneath the status bar instead of running under its icons, like iPhone's Today View.
     View topFade=new View(h);topFade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xF0000000,0xB0000000,0x00000000}));
     topFade.setAlpha(0);addView(topFade,new FrameLayout.LayoutParams(-1,dp(52)));
@@ -83,6 +84,150 @@ final class TodayView extends FrameLayout {
       return in;
     });
     update();
+  }
+
+  final ArrayList<String> widgetOrder=new ArrayList<>();
+  final LinkedHashMap<String,View> widgetViews=new LinkedHashMap<>();
+  final Set<String> largeWidgets=new HashSet<>(),hiddenWidgets=new HashSet<>();
+  boolean editingWidgets;
+
+  void configureWidgetPage(){
+    String[] names={"Weather","Suggestions","Messages","Mail","Sun","Assistants","Compass","Battery","Up Next","Now Playing","Screen Time"};
+    View[] cards={weather.card,suggestions.card,messages.card,mail.card,sun.card,assistants.card,compass.card,battery.card,upNext.card,nowPlaying.wrap,screenTime.card};
+    for(int i=0;i<names.length;i++)widgetViews.put(names[i],cards[i]);
+    for(String name:h.prefs.getString("today_widget_order","").split(",")){
+      if(widgetViews.containsKey(name)&&!widgetOrder.contains(name))widgetOrder.add(name);
+    }
+    for(String name:names)if(!widgetOrder.contains(name))widgetOrder.add(name);
+    largeWidgets.addAll(h.prefs.getStringSet("today_large",Collections.emptySet()));
+    hiddenWidgets.addAll(h.prefs.getStringSet("today_hidden",Collections.emptySet()));
+    compactWidgets.addAll(h.prefs.getStringSet("today_compact",Collections.emptySet()));
+    column.setOnDragListener(this::widgetDrag);
+    renderWidgetPage();
+  }
+
+  void saveWidgetPage(){
+    h.prefs.edit().putString("today_widget_order",TextUtils.join(",",widgetOrder))
+        .putStringSet("today_compact",new HashSet<>(compactWidgets)).putStringSet("today_large",new HashSet<>(largeWidgets)).putStringSet("today_hidden",new HashSet<>(hiddenWidgets)).apply();
+    renderWidgetPage();
+  }
+
+  final Set<String> compactWidgets=new HashSet<>();
+  final Map<String,View> editFrames=new HashMap<>(),emptySlots=new HashMap<>();
+  String movingWidget;
+  ArrayList<String> originalOrder;
+  float snapX,snapY;
+  boolean receivedDrop;
+
+  boolean widgetDrag(View v,DragEvent e){
+    if(movingWidget==null||e.getLocalState()!=movingWidget)return false;
+    switch(e.getAction()){
+      case DragEvent.ACTION_DRAG_LOCATION:
+        float x=e.getX(),y=e.getY();
+        if(Math.hypot(x-snapX,y-snapY)<dp(32))break;
+        if(halfWidth(movingWidget)){
+          for(Map.Entry<String,View> slot:emptySlots.entrySet()){
+            if(slot.getKey().equals(movingWidget))continue;
+            View space=slot.getValue();Rect available=new Rect(0,0,space.getWidth(),space.getHeight());
+            column.offsetDescendantRectToMyCoords(space,available);
+            if(!available.contains((int)x,(int)y))continue;
+            widgetOrder.remove(movingWidget);widgetOrder.add(widgetOrder.indexOf(slot.getKey())+1,movingWidget);
+            snapX=x;snapY=y;Haptics.tick(column);renderWidgetPage();return true;
+          }
+        }
+        for(String name:new ArrayList<>(editFrames.keySet())){
+          View frame=editFrames.get(name);
+          Rect bounds=new Rect(0,0,frame.getWidth(),frame.getHeight());
+          column.offsetDescendantRectToMyCoords(frame,bounds);
+          if(name.equals(movingWidget)||!bounds.contains((int)x,(int)y))continue;
+          int dest=widgetOrder.indexOf(name);widgetOrder.remove(movingWidget);widgetOrder.add(dest,movingWidget);
+          snapX=x;snapY=y;Haptics.tick(column);renderWidgetPage();break;
+        }
+        break;
+      case DragEvent.ACTION_DROP:receivedDrop=true;break;
+      case DragEvent.ACTION_DRAG_ENDED:
+        if(!receivedDrop){widgetOrder.clear();widgetOrder.addAll(originalOrder);}
+        movingWidget=null;saveWidgetPage();break;
+    }
+    return true;
+  }
+
+  boolean halfWidth(String name){
+    View v=widgetViews.get(name);
+    return compactWidgets.contains(name)||v instanceof Card&&((Card)v).kind==SMALL&&!largeWidgets.contains(name);
+  }
+
+  void renderWidgetPage(){
+    for(View card:widgetViews.values())if(card.getParent() instanceof ViewGroup)((ViewGroup)card.getParent()).removeView(card);
+    editFrames.clear();emptySlots.clear();column.removeAllViews();column.addView(head);revealViews.clear();revealViews.add(head);
+    ArrayList<String> visible=new ArrayList<>(widgetOrder);
+    if(!editingWidgets)visible.removeAll(hiddenWidgets);
+    if(editingWidgets)column.addView(Today.pill(h,"Done","grid",()->{editingWidgets=false;renderWidgetPage();}));
+    for(String key:widgetViews.keySet()){
+      View view=widgetViews.get(key);
+      Card surface=view==nowPlaying.wrap?nowPlaying.c:(Card)view;
+      surface.compact=halfWidth(key);surface.enlarged=largeWidgets.contains(key);surface.requestLayout();
+    }
+    for(int i=0;i<visible.size();i++){
+      String name=visible.get(i);View card=widgetViews.get(name);
+      if(hiddenWidgets.contains(name)){
+        column.addView(Today.pill(h,"Show "+name,"plus",()->{hiddenWidgets.remove(name);saveWidgetPage();}));
+        continue;
+      }
+      View first=editingWidgets?editCard(name,card):card;
+      if(halfWidth(name)&&i+1<visible.size()&&halfWidth(visible.get(i+1))&&!hiddenWidgets.contains(visible.get(i+1))){
+        String second=visible.get(++i);View other=widgetViews.get(second);
+        pair(first,editingWidgets?editCard(second,other):other);
+      }else if(halfWidth(name)){
+        View space=new View(h);space.setMinimumHeight(Math.max(dp(48),(scroll.getWidth()-2*side-gap)/2));
+        emptySlots.put(name,space);pair(first,space);
+      }else add(first);
+    }
+    column.addView(Today.pill(h,editingWidgets?"Done":"Edit Widgets","grid",()->{editingWidgets=!editingWidgets;Haptics.pick(this);renderWidgetPage();scroll.scrollTo(0,0);}));
+    head.setOnLongClickListener(v->{editingWidgets=true;renderWidgetPage();return true;});
+    for(View v:widgetViews.values())v.setOnLongClickListener(w->{editingWidgets=true;Haptics.pick(w);renderWidgetPage();return true;});
+  }
+
+  View editCard(String name,View card){
+    FrameLayout frame=new FrameLayout(h);
+    frame.addView(card,new FrameLayout.LayoutParams(-1,-2));
+    View face=new View(h);face.setContentDescription("Move "+name);
+    frame.addView(face,new FrameLayout.LayoutParams(-1,-1));
+    editFrames.put(name,frame);
+    if(name.equals(movingWidget))frame.setAlpha(.32f);
+    face.setOnLongClickListener(v->{
+      originalOrder=new ArrayList<>(widgetOrder);movingWidget=name;receivedDrop=false;snapX=-9999;snapY=-9999;
+      boolean started=v.startDragAndDrop(android.content.ClipData.newPlainText("Move widget",""),new View.DragShadowBuilder(frame),name,0);
+      if(started){frame.setAlpha(.32f);Haptics.pick(v);}else movingWidget=null;
+      return started;
+    });
+    face.setOnTouchListener(new View.OnTouchListener(){
+      float x,y;
+      public boolean onTouch(View v,MotionEvent e){
+        if(e.getActionMasked()==MotionEvent.ACTION_DOWN){x=e.getX();y=e.getY();v.getParent().requestDisallowInterceptTouchEvent(true);}
+        if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&movingWidget==null&&Math.hypot(e.getX()-x,e.getY()-y)>ViewConfiguration.get(h).getScaledTouchSlop()){v.cancelLongPress();return v.performLongClick();}
+        return false;
+      }
+    });
+    face.setOnClickListener(v->{String[] slots=widgetOrder.toArray(new String[0]);
+      new android.app.AlertDialog.Builder(h).setTitle("Move "+name+" to position").setItems(slots,(d,n)->{widgetOrder.remove(name);widgetOrder.add(n,name);saveWidgetPage();}).show();});
+    TextView minus=Glint.text(h,"−",18,650,Glint.INK);minus.setGravity(Gravity.CENTER);
+    minus.setBackground(Glint.glass(h,20,Glint.CARD_TINT));minus.setContentDescription("Hide "+name);
+    minus.setOnClickListener(v->{hiddenWidgets.add(name);saveWidgetPage();});
+    frame.addView(minus,new FrameLayout.LayoutParams(dp(32),dp(32),Gravity.TOP|Gravity.LEFT));
+    WidgetCorner corner=new WidgetCorner(h,name,largeWidgets.contains(name),large->{
+      if(large){compactWidgets.remove(name);largeWidgets.add(name);}
+      else{largeWidgets.remove(name);compactWidgets.add(name);}
+      Haptics.tick(frame);saveWidgetPage();
+    });
+    frame.addView(corner,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.RIGHT));
+    if(StudioMotion.enabled(h)&&!name.equals(movingWidget)){
+      android.view.animation.RotateAnimation wiggle=new android.view.animation.RotateAnimation(-.45f,.45f,
+          android.view.animation.Animation.RELATIVE_TO_SELF,.5f,android.view.animation.Animation.RELATIVE_TO_SELF,.5f);
+      wiggle.setDuration(185);wiggle.setRepeatMode(android.view.animation.Animation.REVERSE);
+      wiggle.setRepeatCount(android.view.animation.Animation.INFINITE);frame.startAnimation(wiggle);
+    }
+    return frame;
   }
 
   void openCamera(View source){
@@ -120,11 +265,13 @@ final class TodayView extends FrameLayout {
   void setReveal(float p){
     p=p<0?0:p>1?1:p;
     if(p==reveal&&revealApplied)return;
+    if(reveal==0&&p>0)suggestions.prepareVisit();
     reveal=p;revealApplied=true;
     for(int i=0,n=revealViews.size();i<n;i++){
-      PageReveal.card(revealViews.get(i),i,p,motion);
+      View card=revealViews.get(i);
+      PageReveal.card(card,i,card==suggestions.card&&!suggestions.playEntrance?1:p,motion);
     }
-    if(p<=0){entered=false;stopClock();settleAll();return;}
+    if(p<=0){suggestions.endVisit();entered=false;stopClock();settleAll();return;}
     if(!entered&&p>=0.3f&&active){entered=true;entrance();}
     kick();
   }
@@ -133,7 +280,7 @@ final class TodayView extends FrameLayout {
   void setActive(boolean on){
     if(on==active)return;
     active=on;
-    if(!on){stopClock();settleAll();return;}
+    if(!on){suggestions.endVisit();stopClock();settleAll();return;}
     motion=StudioMotion.enabled(getContext());
     if(reveal>=0.5f){entered=true;entrance();}
     kick();
@@ -170,7 +317,7 @@ final class TodayView extends FrameLayout {
     if(more)Choreographer.getInstance().postFrameCallback(clock);else stopClock();
   }
 
-  void entrance(){if(!motion)return;for(int i=0,n=lives.size();i<n;i++)lives.get(i).entrance();kick();}
+  void entrance(){suggestions.beginVisit();if(!motion)return;for(int i=0,n=lives.size();i<n;i++)lives.get(i).entrance();kick();}
   void settleAll(){for(int i=0,n=lives.size();i<n;i++)lives.get(i).settle();}
 
   @Override protected void onAttachedToWindow(){super.onAttachedToWindow();WeatherFeed.listen(weatherListener);requestApplyInsets();kick();}
@@ -203,14 +350,19 @@ final class TodayView extends FrameLayout {
 
   /** A widget surface. Small = square; medium = full width at a small's height; fixed and wrap for the rest. */
   final class Card extends FrameLayout {
-    final int kind,fixed;
+    final int kind,fixed;boolean enlarged,compact;
     Card(int kind){this(kind,0);}
     Card(int kind,int fixedDp){super(h);this.kind=kind;this.fixed=dp(fixedDp);setBackground(Glint.glass(h,26,Glint.CARD_TINT));}
     @Override protected void onMeasure(int ws,int hs){
       int w=MeasureSpec.getSize(ws);
-      if(kind==SMALL)hs=MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY);
+      if(compact||kind==SMALL)hs=MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY);
       else if(kind==MEDIUM)hs=MeasureSpec.makeMeasureSpec(Math.max(0,(w-gap)/2),MeasureSpec.EXACTLY);
       else if(kind==FIXED)hs=MeasureSpec.makeMeasureSpec(fixed,MeasureSpec.EXACTLY);
+      if(enlarged){
+        if(kind==WRAP)super.onMeasure(ws,hs);
+        int natural=kind==WRAP?getMeasuredHeight():MeasureSpec.getSize(hs);
+        hs=MeasureSpec.makeMeasureSpec(natural+dp(72),MeasureSpec.EXACTLY);
+      }
       super.onMeasure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),hs);
     }
     /** Fading during a page drag multiplies alpha per draw instead of rendering each card offscreen. */
@@ -281,6 +433,24 @@ final class TodayView extends FrameLayout {
   final class Suggestions extends Live {
     final LinearLayout[] cells=new LinearLayout[4];final ImageView[] icons=new ImageView[4];final TextView[] names=new TextView[4];
     final String[] pkgs=new String[4];final Runnable[] pops=new Runnable[4];long computed;int hour=-1;boolean loading;
+    static final long REPLAY_AFTER=5*60_000L;
+    boolean visiting,playEntrance;
+    long enteredAt;
+    void prepareVisit(){
+      long now=System.currentTimeMillis(),last=h.prefs.getLong("suggestions_last_visit",0);
+      playEntrance=motion&&(last==0||now<last||now-last>=REPLAY_AFTER);
+    }
+    void beginVisit(){
+      if(visiting)return;
+      prepareVisit();visiting=true;
+      enteredAt=android.os.SystemClock.elapsedRealtime();
+      h.prefs.edit().putLong("suggestions_last_visit",System.currentTimeMillis()).apply();
+    }
+    void endVisit(){
+      if(!visiting)return;
+      visiting=false;playEntrance=false;
+      h.prefs.edit().putLong("suggestions_last_visit",System.currentTimeMillis()).apply();
+    }
     Suggestions(){
       Card c=new Card(WRAP);card=c;
       LinearLayout col=Today.column(h);col.setPadding(dp(14),dp(14),dp(14),dp(14));
@@ -312,7 +482,7 @@ final class TodayView extends FrameLayout {
       });
     }
     void apply(List<String> list,Bitmap[] bm){
-      boolean live=motion&&visibleNow();
+      boolean live=visiting&&playEntrance&&motion&&visibleNow()&&android.os.SystemClock.elapsedRealtime()-enteredAt<800;
       StringBuilder d=new StringBuilder("Suggested apps");int shown=0;
       for(int i=0;i<4;i++){
         String p=i<list.size()?list.get(i):null;
@@ -329,7 +499,7 @@ final class TodayView extends FrameLayout {
     void hide(View v){v.setScaleX(PageReveal.POP_START);v.setScaleY(PageReveal.POP_START);v.setAlpha(0);}
     void pop(View v){Spring.on(v,Spring.SCALE).tune(Spring.EXPRESSIVE).to(1);Spring.on(v,Spring.ALPHA).tune(Spring.STANDARD).to(1);}
     @Override void entrance(){
-      if(!motion)return;
+      if(!playEntrance||!motion)return;
       for(int i=0;i<4;i++){if(pkgs[i]==null)continue;removeCallbacks(pops[i]);hide(cells[i]);postDelayed(pops[i],70+i*55L);}
     }
     @Override void settle(){for(int i=0;i<4;i++){removeCallbacks(pops[i]);Spring.on(cells[i],Spring.SCALE).snap(1);Spring.on(cells[i],Spring.ALPHA).snap(1);}}

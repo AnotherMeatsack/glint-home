@@ -2,6 +2,8 @@ package dev.glint.launcher;
 
 import android.content.Context;
 import android.graphics.*;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.util.SparseArray;
 import android.widget.ImageView;
 
@@ -12,10 +14,19 @@ import android.widget.ImageView;
  */
 final class IconView extends ImageView {
   private static final SparseArray<Bitmap> SHADOWS=new SparseArray<>();
-  private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   boolean shadow=true;
 
   IconView(Context c){super(c);}
+
+  @Override public void setImageDrawable(Drawable drawable){
+    if(drawable instanceof BitmapDrawable){
+      // Filtering smooths the artwork; edge AA smooths the bitmap's outer rectangle as the tile wiggles.
+      BitmapDrawable bitmap=(BitmapDrawable)drawable;
+      bitmap.setAntiAlias(true);bitmap.setFilterBitmap(true);
+    }
+    super.setImageDrawable(drawable);
+  }
 
   static synchronized Bitmap shadow(Context c,int size){
     Bitmap b=SHADOWS.get(size);if(b!=null)return b;

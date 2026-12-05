@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ('pin-notes','Carry it straight Home.','Hold the search result, slide it out, then release.'),
         ('group','Move apps together.','Keep holding. Tap more apps and pause at the edge.'),
         ('widgets','Change the widget.','Drag the side handle. Scroll inside a list to read.'),
-        ('library','Swipe into the Library.','Slow down or reverse. The folders follow your finger.'),
+        ('library','Swipe into the Library.','Slide to your folders. Tap an app or open a category.'),
         ('back','Swipe back Home.','Your app pages are right where you left them.'),
     ]
     for i,(clip,title,body) in enumerate(cuts,1):

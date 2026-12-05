@@ -58,14 +58,7 @@ public final class LibraryMotionCheck extends Instrumentation {
         near(cell.getTranslationY(),0,"folder vertical drift");
         if(icon.getScaleX()<.59f||icon.getScaleX()>1.06f)throw new AssertionError("Unbounded icon pop");
       }
-      if(panel.animateFolders){
-        if(!(snapshots[0][0]<snapshots[4][0]&&snapshots[0][1]<snapshots[4][1]))
-          throw new AssertionError("Suggested-app pop must reveal icons in their slots");
-        if(!(snapshots[0][2]<snapshots[4][2]&&snapshots[0][3]<snapshots[4][3]))
-          throw new AssertionError("Folder cards must reveal with the page");
-      }else{
-        for(float[] sample:snapshots){near(sample[0],1,"reduced-motion scale");near(sample[1],1,"reduced-motion opacity");}
-      }
+      for(float[] sample:snapshots)for(float value:sample)near(value,1,"static folder contents");
       for(int phase=positions.length-1;phase>=0;phase--){
         panel.progress.snapQuiet(positions[phase]);
         near(icon.getScaleX(),snapshots[phase][0],"reverse icon scale");
@@ -78,7 +71,7 @@ public final class LibraryMotionCheck extends Instrumentation {
       near(cell.getScaleX(),1,"resting folder scale");near(cell.getAlpha(),1,"resting folder opacity");
     }
     checkSwipeOwnership(context,folders);
-    return panel.animateFolders;
+    return StudioMotion.enabled(context);
   }
   /** A scrolling child may catch its old fling and disallow interception before a new swipe has an axis. */
   private static void checkSwipeOwnership(Context context,ArrayList<AppCategories.Folder> folders){

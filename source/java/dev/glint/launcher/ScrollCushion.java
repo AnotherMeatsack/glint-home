@@ -43,6 +43,7 @@ final class ScrollCushion {
   final Spring spring;
   float shown, raw;
   private boolean enabled;
+  boolean immediateReversal;
   private int pointer = -1;
   private int axis;
   private float origin, crossOrigin, carried, last, speed, deadZone;
@@ -156,6 +157,10 @@ final class ScrollCushion {
   /** Opposite finger travel uses up the held cushion before moving the logical scroll position. */
   int consumeDrag(int delta) {
     if (!enabled || raw == 0 || Math.signum(delta) != Math.signum(raw)) return delta;
+    // Weather must hand a reversed drag back to native scrolling immediately, including
+    // a fresh touch catching an edge-return spring. Raw pull can be much larger than
+    // the visible offset, so paying it back could swallow an entire second gesture.
+    if (immediateReversal) { setRaw(0); return delta; }
     int consumed = Math.min(Math.abs(delta), Math.round(Math.abs(raw)));
     float signed = Math.copySign(consumed, delta);
     setRaw(raw - signed);

@@ -70,7 +70,7 @@ final class Widgets {
     save(p);done.changed();
   }
   void addGlint(String key){ArrayList<String> p=pages();if(!p.contains(key)){p.add(key);save(p);done.changed();}}
-  void move(String page,int delta){ArrayList<String> p=pages();int i=p.indexOf(page),j=i+delta;if(i<0||j<0||j>=p.size())return;Collections.swap(p,i,j);save(p);done.changed();}
+  void move(String page,int delta){ArrayList<String> p=pages();int i=p.indexOf(page),j=i+delta;if(i<0||j<0||j>=p.size())return;p.add(j,p.remove(i));save(p);done.changed();}
 
   static String title(String key){for(String[] r:ROSE)if(r[0].equals(key))return r[1];return key;}
 

@@ -14,7 +14,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 mkdir "$out/classes" "$out/dex"
 "$bt/aapt2" link -o "$out/test.apk" -I "$android" --manifest tests/AndroidManifest.xml
-"$JDK/bin/javac" -source 11 -target 11 -classpath "$android:build/classes" -d "$out/classes" tests/LibraryMotionCheck.java tests/HomeHistoryCheck.java
+"$JDK/bin/javac" -source 11 -target 11 -classpath "$android:build/classes" -d "$out/classes" tests/LibraryMotionCheck.java tests/HomeHistoryCheck.java tests/DockIconCheck.java tests/DockDragCheck.java tests/StackResizeCheck.java
 "$JDK/bin/jar" cf "$out/test.jar" -C "$out/classes" .
 "$bt/d8" --lib "$android" --classpath build/classes.jar --output "$out/dex" "$out/test.jar"
 (cd "$out/dex" && zip -q "$out/test.apk" classes.dex)

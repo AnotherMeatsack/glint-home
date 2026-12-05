@@ -49,10 +49,10 @@ final class LaunchCard extends View {
 
   @Override protected void onDraw(Canvas c){
     if(getVisibility()!=VISIBLE)return;
-    float k=Math.max(0,t);   // may overshoot slightly past 1; the card never shrinks below the icon
+    float k=Math.max(0,Math.min(1,t));   // may overshoot slightly past 1; the card never shrinks below the icon
     now.set(lerp(from.left,to.left,k),lerp(from.top,to.top,k),lerp(from.right,to.right,k),lerp(from.bottom,to.bottom,k));
     float rad=lerp(iconRadius,screenRadius,Math.min(1,k));
-    path.reset();path.addRoundRect(now,rad,rad,Path.Direction.CW);
+    Squircle.path(path,now,rad);
     c.drawPath(path,fill);
     // The icon IS the card at first: its picture grows with the card, filling it edge to edge (never a small icon
     // inside a growing coloured frame). Keep it visible through the growth, then ease into the plate.

@@ -25,22 +25,31 @@ final class WeatherPage extends FrameLayout implements WeatherCards.Sink {
   final BounceScroll scroll;final Content content;final Head head;final float d;
   final ArrayList<WeatherCards.Card> cards=new ArrayList<>();
   final WeatherSky.State sky=new WeatherSky.State();
-  float progress;int top,bottom;boolean failed,touching;
+  float progress;int top,bottom;boolean failed,touching,timelineActive;
+  WeatherFlow flow;
+  void setTimelineActive(boolean active){timelineActive=active;if(flow!=null)flow.setActive(active);}
   /** Like iPhone: a half-collapsed header settles open or closed when the scroll comes to rest. */
   final Runnable settle=this::settle;
   void settle(){int s=scroll.getScrollY();float r=range();if(!touching&&s>2&&s<r-2)scroll.smoothScrollTo(0,s<r*0.5f?0:Math.round(r));}
 
   WeatherPage(Context c,Host host,WeatherData.Place place,WeatherData.Units u){
     super(c);this.host=host;this.place=place;this.u=u;d=c.getResources().getDisplayMetrics().density;
-    scroll=new BounceScroll(c);scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);
+    scroll=new BounceScroll(c);scroll.immediateEdgeReversal(true);scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);
     content=new Content(c);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
     addView(scroll,new LayoutParams(-1,-1));
     head=new Head(c);addView(head,new LayoutParams(-1,-1));
     scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{onScrolled();removeCallbacks(settle);if(!touching)postDelayed(settle,110);});
-    scroll.setOnTouchListener((v,e)->{int a=e.getActionMasked();touching=a!=MotionEvent.ACTION_UP&&a!=MotionEvent.ACTION_CANCEL;if(!touching){removeCallbacks(settle);postDelayed(settle,110);}return false;});
     int hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
     WeatherSky.describe(sky,2,40,System.currentTimeMillis(),place.lat,place.lon,hour>=7&&hour<18,0,0);
     head.texts();build();
+  }
+
+  @Override public boolean dispatchTouchEvent(MotionEvent event){
+    int action=event.getActionMasked();
+    if(action==MotionEvent.ACTION_DOWN){touching=true;removeCallbacks(settle);}
+    boolean handled=super.dispatchTouchEvent(event);
+    if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){touching=false;removeCallbacks(settle);postDelayed(settle,110);}
+    return handled;
   }
 
   float expandedH(){return tempBase()+84;}
@@ -63,21 +72,25 @@ final class WeatherPage extends FrameLayout implements WeatherCards.Sink {
 
   void build(){
     int sy=scroll.getScrollY();
+    if(flow!=null)flow.setActive(false);flow=null;
     content.removeAllViews();cards.clear();
     Context c=getContext();int side=Math.round(16*d),gap=Math.round(10*d);
     content.setPadding(side,top+Math.round(expandedH()*d)+Math.round(6*d),side,bottom+Math.round(24*d));
     if(f!=null&&f.valid()){
+      if(!f.limited){flow=new WeatherFlow(c,f,u,this);add(flow,gap);flow.setActive(timelineActive);}
       if(WeatherData.rainSoon(f))add(WeatherCards.nextHour(c,f,this),gap);
       WeatherCards.Hourly[] h=new WeatherCards.Hourly[1];
       add(WeatherCards.hourly(c,f,u,this,h),gap);
       add(WeatherCards.tenDay(c,f,u,this),gap);
       if(f.aqi>=0)add(WeatherCards.air(c,f,this),gap);
+      if(!f.limited){
       pair(WeatherCards.uv(c,f,u,this),WeatherCards.sun(c,f,u,this),gap);
       add(WeatherCards.wind(c,f,u,this),gap);
       pair(WeatherCards.precipitation(c,f,u,this),WeatherCards.feelsLike(c,f,u,this),gap);
       pair(WeatherCards.humidity(c,f,u,this),WeatherCards.visibility(c,f,u,this),gap);
       pair(WeatherCards.pressure(c,f,u,this),averages(c),gap);
-      TextView credit=Glint.text(c,"Weather data by Open-Meteo.com (CC BY 4.0)"+(f.fetched>0?" · Updated "+Today.ago(f.fetched):"")+"\nOnly a position rounded to about 10 km is sent.",12,520,0x80FFFFFF);
+      }
+      TextView credit=Glint.text(c,(f.limited?"National Weather Service · Hourly and daily forecast":"Weather data by Open-Meteo.com (CC BY 4.0)")+(f.fetched>0?" · Updated "+Today.ago(f.fetched):"")+"\nOnly a position rounded to about 10 km is sent.",12,520,0x80FFFFFF);
       credit.setGravity(Gravity.CENTER);credit.setLineSpacing(2*d,1);credit.setPadding(0,Math.round(8*d),0,0);
       content.addView(credit,new LinearLayout.LayoutParams(-1,-2));
     }
@@ -106,6 +119,7 @@ final class WeatherPage extends FrameLayout implements WeatherCards.Sink {
 
   void onScrolled(){
     int s=scroll.getScrollY();float pull=content.getTranslationY();
+    if(flow!=null)flow.visibleChanged();
     float r=range(),p=Math.max(0,Math.min(1,s/r));
     float limit=top+expandedH()*d+Math.max(0,s-r);   // in content coordinates
     content.clipLine(limit);
@@ -169,9 +183,9 @@ final class WeatherPage extends FrameLayout implements WeatherCards.Sink {
     void texts(){
       scrubbed=false;titleText=place.title();subText=place.here?(place.name.isEmpty()?"":(place.approx?place.name+" · approximate":place.name).toUpperCase(Locale.getDefault())):"";
       if(f!=null&&f.valid()){
-        int t=f.today();temp=String.valueOf(u.temp(f.temp));cond=WeatherData.words(f.code,f.day);hl="H:"+u.deg(f.dMax[t])+"  L:"+u.deg(f.dMin[t]);compact=u.deg(f.temp)+" | "+cond;
+        int t=f.today();temp=String.valueOf(u.temp(f.temp));cond=f.limited&&!f.summary.isEmpty()?f.summary:WeatherData.words(f.code,f.day);hl="H:"+u.deg(f.dMax[t])+"  L:"+u.deg(f.dMin[t]);compact=u.deg(f.temp)+" | "+cond;
         setContentDescription(titleText+(subText.isEmpty()?"":", "+place.name)+". "+temp+" degrees, "+cond+". High "+u.deg(f.dMax[t])+", low "+u.deg(f.dMin[t])+".");
-      }else{temp="—";cond=failed?"Weather unavailable":"Updating…";hl=failed?"Check your connection":"";compact=cond;setContentDescription(titleText+", "+cond);}
+      }else{temp="—";cond=failed?"Weather unavailable":"Updating…";hl=failed?"Try again shortly":"";compact=cond;setContentDescription(titleText+", "+cond);}
       invalidate();
     }
     void place(float scroll,float pullY,float prog){if(scroll==s&&pullY==pull&&prog==p)return;s=scroll;pull=pullY;p=prog;invalidate();}

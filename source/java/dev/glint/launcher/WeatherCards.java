@@ -471,7 +471,7 @@ final class WeatherCards {
   }
 
   static Card tenDay(Context c,WeatherData.Forecast f,WeatherData.Units u,Sink s){
-    Card k=new Card(c);k.head(new Header(c,WeatherIcons.G_CALENDAR,"10-Day Forecast",true));
+    Card k=new Card(c);k.head(new Header(c,WeatherIcons.G_CALENDAR,Math.min(10,f.days-f.today())+"-Day Forecast",true));
     TenDay t=new TenDay(c,s);t.bind(f,u);k.body(t,false);return k;
   }
 

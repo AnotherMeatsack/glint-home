@@ -76,15 +76,24 @@ public class WeatherActivity extends Activity implements WeatherPage.Host,Weathe
   @Override protected void onResume(){
     super.onResume();resumed=true;
     WeatherData.Units u=WeatherData.units(this);if(u.f!=units.f||u.h24!=units.h24){units=u;for(WeatherPage p:pages)p.setUnits(u);}
+    // Request up to 120 Hz for this visible Weather window; the system still owns power policy.
+    WindowManager.LayoutParams motionParams=getWindow().getAttributes();float rate=0;
+    Display display=getDisplay();if(display!=null&&StudioMotion.rich(this))for(Display.Mode mode:display.getSupportedModes())if(mode.getRefreshRate()<=120.1f)rate=Math.max(rate,mode.getRefreshRate());
+    motionParams.preferredRefreshRate=rate;getWindow().setAttributes(motionParams);
     activeSky();refresh(false);handler.removeCallbacks(periodic);handler.postDelayed(periodic,10*60_000L);
   }
-  @Override protected void onPause(){resumed=false;handler.removeCallbacks(periodic);sky.setActive(false);preview.sky.setActive(false);super.onPause();}
+  @Override protected void onPause(){resumed=false;handler.removeCallbacks(periodic);sky.setActive(false);preview.sky.setActive(false);activeTimelines();super.onPause();}
   @Override protected void onDestroy(){
     if(Build.VERSION.SDK_INT>=33&&backCallback!=null)try{getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)backCallback);}catch(Exception ignored){}
     super.onDestroy();
   }
   /** The main sky animates only while it is what you see. */
+  void activeTimelines(){
+    for(int i=0;i<pages.size();i++)pages.get(i).setTimelineActive(resumed&&!list.showing&&!preview.showing&&!detail.open&&i==pager.page);
+    if(preview.page!=null)preview.page.setTimelineActive(resumed&&preview.showing&&!detail.open);
+  }
   void activeSky(){
+    activeTimelines();
     sky.setActive(resumed&&!list.showing&&!preview.showing&&!detail.open);
     preview.sky.setActive(resumed&&preview.showing&&!detail.open);
   }
@@ -245,7 +254,7 @@ public class WeatherActivity extends Activity implements WeatherPage.Host,Weathe
       for(int i=0;i<getChildCount();i++){View c=getChildAt(i);float off=(i-pos)*w;c.setTranslationX(off);c.setVisibility(Math.abs(i-pos)<0.999f?VISIBLE:INVISIBLE);}
       int p=Math.max(0,Math.min(getChildCount()-1,Math.round(pos)));
       if(p!=page){page=p;dots.describe();}
-      dots.invalidate();blendSky();
+      dots.invalidate();blendSky();activeTimelines();
     }
     void jump(int p){page=p;spring.snapQuiet(p);pos=p;apply();dots.describe();}
     void go(int p,float velocity){p=Math.max(0,Math.min(getChildCount()-1,p));spring.value=pos;spring.velocity=velocity;spring.to(p,()->{});}

@@ -18,7 +18,7 @@ final class HomePager extends ViewGroup {
   float position;          // in pages; may go below 0 (Today View) or past the last page (App Library) while dragging
   int page;                // the page we rest on (or are settling to)
   final Spring spring;
-  static final float[] PAGE={0.4f,1f};
+  static final float[] PAGE={0.36f,1f};
 
   HomePager(Context c){
     super(c);setClipChildren(false);setClipToPadding(false);
@@ -67,10 +67,17 @@ final class HomePager extends ViewGroup {
   /** Settle on a page, keeping the release velocity (pages per second). */
   void settle(int target,float velocity){
     page=Math.max(0,Math.min(pages.size()-1,target));
-    spring.tune(PAGE).fling(page,velocity,()->{if(listener!=null)listener.settled(page);});
+    spring.tune(PAGE).fling(page,releaseSpeed(page,velocity),()->{if(listener!=null)listener.settled(page);});
   }
+  private float releaseSpeed(float target,float velocity){
+    float remaining=target-position;
+    float toward=velocity*Math.signum(remaining);
+    // Carry a flick forward, with less momentum left to shed near the destination.
+    return Math.signum(remaining)*Glint.clamp(toward,Math.abs(remaining)*2,Math.abs(remaining)*15);
+  }
+
   /** Settle on a position that isn't a Home page (the Today View at -1). */
-  void settleTo(float target,float velocity,Spring.End end){spring.tune(PAGE).fling(target,velocity,end);}
+  void settleTo(float target,float velocity,Spring.End end){spring.tune(PAGE).fling(target,releaseSpeed(target,velocity),end);}
 
   void go(int target,boolean animate){
     page=Math.max(0,Math.min(pages.size()-1,target));

@@ -121,13 +121,14 @@ final class AppGrid extends ViewGroup {
       case MotionEvent.ACTION_DOWN:
         editingAtDown=editing;downX=e.getX();downY=e.getY();downRawX=e.getRawX();downRawY=e.getRawY();
         downTile=tileAt(downX,downY);longPressed=false;
-        if(downTile!=null&&!editing)postDelayed(longPress,ViewConfiguration.getLongPressTimeout());
         if(editing&&downTile!=null&&downTile.hitBadge(downX-downTile.getLeft(),downY-downTile.getTop()))downTile=null;
+        if(downTile!=null&&!downTile.hitIcon(downX-downTile.getLeft(),downY-downTile.getTop()))downTile=null;
+        if(downTile!=null)postDelayed(longPress,ViewConfiguration.getLongPressTimeout());
         break;
       case MotionEvent.ACTION_MOVE:
         if(movedFar(e)){
           removeCallbacks(longPress);
-          if(downTile!=null&&(editing||longPressed)){host.lift(this,downTile);return true;}
+          if(downTile!=null&&longPressed){host.lift(this,downTile);return true;}
         }
         break;
       case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:
@@ -140,7 +141,8 @@ final class AppGrid extends ViewGroup {
   boolean movedFar(MotionEvent e){return Math.hypot(e.getRawX()-downRawX,e.getRawY()-downRawY)>slop;}
 
   void onLongPress(){
-    if(downTile==null||editing)return;
+    if(downTile==null)return;
+    if(editing){getParent().requestDisallowInterceptTouchEvent(true);host.lift(this,downTile);return;}
     int index=tiles.indexOf(downTile);if(index<0)return;
     longPressed=true;getParent().requestDisallowInterceptTouchEvent(true);
     Haptics.pick(downTile);host.menu(downTile.item,index,downTile.icon);
@@ -153,7 +155,7 @@ final class AppGrid extends ViewGroup {
 
   void setEditing(boolean on){
     if(editing==on)return;editing=on;
-    for(Tile t:tiles){if(!t.item.empty())t.badge(on,true);t.icon.setVisibility(VISIBLE);t.count.setVisibility(!on&&t.shownCount>0?VISIBLE:INVISIBLE);}
+    for(Tile t:tiles){cancelPress(t.icon);if(!t.item.empty())t.badge(on,true);t.icon.setVisibility(VISIBLE);t.count.setVisibility(!on&&t.shownCount>0?VISIBLE:INVISIBLE);}
     host.editing(on);
     if(on&&StudioMotion.enabled(getContext())){wiggleStart=System.nanoTime();wake();}
     else for(Tile t:tiles)Spring.to(t,Spring.ROT,0,Spring.SNAPPY);
@@ -182,9 +184,14 @@ final class AppGrid extends ViewGroup {
   static void press(android.widget.ImageView icon,boolean down){
     Object prev=icon.getTag(R.id.rose_slot);if(prev instanceof android.animation.ValueAnimator)((android.animation.ValueAnimator)prev).cancel();
     if(down){icon.setColorFilter(new android.graphics.PorterDuffColorFilter(0x5C000000,android.graphics.PorterDuff.Mode.SRC_ATOP));return;}
+    if(icon.getColorFilter()==null)return;
     android.animation.ValueAnimator va=android.animation.ValueAnimator.ofInt(0x5C,0).setDuration(220);
     va.addUpdateListener(an->{int al=(int)an.getAnimatedValue();if(al<=0)icon.clearColorFilter();else icon.setColorFilter(new android.graphics.PorterDuffColorFilter(al<<24,android.graphics.PorterDuff.Mode.SRC_ATOP));});
     icon.setTag(R.id.rose_slot,va);va.start();
+  }
+  static void cancelPress(android.widget.ImageView icon){
+    Object previous=icon.getTag(R.id.rose_slot);if(previous instanceof android.animation.ValueAnimator)((android.animation.ValueAnimator)previous).cancel();
+    icon.setTag(R.id.rose_slot,null);icon.clearColorFilter();
   }
   /** The badge is part of the icon: it shrinks with it when pressed, about the icon's centre, as on iPhone. */
   static void pressWith(View badge,View icon,float to){
@@ -232,10 +239,10 @@ final class AppGrid extends ViewGroup {
       if(it.empty()){setClickable(false);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
       else setOnClickListener(v->{if(!editing){hideForLaunch(count);host.open(item,icon);}});
       setOnTouchListener((v,e)->{
-        if(!StudioMotion.enabled(v.getContext())||editing)return false;
         int a=e.getActionMasked();
-        if(a==MotionEvent.ACTION_DOWN)press(icon,true);
-        else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)press(icon,false);
+        if(a==MotionEvent.ACTION_CANCEL){cancelPress(icon);return false;}
+        if(a==MotionEvent.ACTION_UP){if(editing||!StudioMotion.enabled(v.getContext()))cancelPress(icon);else press(icon,false);return false;}
+        if(a==MotionEvent.ACTION_DOWN&&!editing&&StudioMotion.enabled(v.getContext()))press(icon,true);
         return false;});
     }
     /** Icon and label sit centred in the row, so rows spread to fill a page keep the same rhythm. */
@@ -254,11 +261,14 @@ final class AppGrid extends ViewGroup {
       count.setText(n>99?"99+":String.valueOf(n));count.setVisibility(n>0&&!editing?VISIBLE:INVISIBLE);
       if(n>0&&up&&isShown()&&StudioMotion.enabled(getContext())){Spring s=Spring.on(count,Spring.SCALE);s.snapQuiet(0.4f);s.tune(new float[]{0.4f,0.55f}).to(1);}
     }
+    /** Grabbing requires the artwork, rather than the whole row-sized tile. Taps keep their larger target. */
+    boolean hitIcon(float x,float y){Rect r=new Rect();icon.getHitRect(r);int pad=Glint.dp(getContext(),8);r.inset(-pad,-pad);return r.contains((int)x,(int)y);}
     boolean hitBadge(float x,float y){if(!editing)return false;Rect r=new Rect();badge.getHitRect(r);r.inset(-Glint.dp(getContext(),10),-Glint.dp(getContext(),10));return r.contains((int)x,(int)y);}
     void badge(boolean on,boolean animate){
-      badge.setVisibility(VISIBLE);
-      if(animate&&StudioMotion.enabled(getContext()))Spring.on(badge,Spring.SCALE).tune(Spring.EXPRESSIVE).to(on?1:0,()->{if(!editing)badge.setVisibility(INVISIBLE);});
-      else{Spring.on(badge,Spring.SCALE).snap(on?1:0);badge.setVisibility(on?VISIBLE:INVISIBLE);}
+      Spring scale=Spring.on(badge,Spring.SCALE);
+      badge.setVisibility(on?VISIBLE:INVISIBLE);
+      if(on&&animate&&StudioMotion.enabled(getContext()))scale.tune(Spring.EXPRESSIVE).to(1);
+      else scale.snap(on?1:0);
     }
   }
 }

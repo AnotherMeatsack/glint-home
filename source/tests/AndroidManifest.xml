@@ -3,4 +3,8 @@
  <application android:label="Glint Library test"/>
  <instrumentation android:name="dev.glint.launcher.LibraryMotionCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.HomeHistoryCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.WeatherLiveCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.StackResizeCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.DockDragCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.DockIconCheck" android:targetPackage="dev.glint.launcher"/>
 </manifest>

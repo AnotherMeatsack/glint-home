@@ -9,6 +9,8 @@ import java.util.*;
  * the pages after it are stored here as lists of {name, package}.
  */
 final class HomePages {
+  static final String STACK="home_stack_page_v1";
+  static final String HIDDEN="home_hidden_pages_v1";
   static final String KEY="home_pages_more_v1";
   final Context c;final SharedPreferences prefs;
   HomePages(Context c){this.c=c;prefs=c.getSharedPreferences("studio",0);}
@@ -29,10 +31,16 @@ final class HomePages {
   }
 
   void write(List<? extends List<HomePins.Pin>> pages){
+    write(pages,null,null);
+  }
+  void write(List<? extends List<HomePins.Pin>> pages,JSONArray hidden,Integer stackPage){
     if(pages.isEmpty())return;
     JSONArray more=new JSONArray();
     for(int i=1;i<pages.size();i++)more.put(HomePins.encode(pages.get(i)));
-    prefs.edit().putString(HomePins.KEY,HomePins.encode(pages.get(0)).toString())
+    SharedPreferences.Editor edit=prefs.edit();
+    if(stackPage!=null){if(stackPage==0)edit.remove(STACK);else edit.putString(STACK,stackPage.toString());}
+    if(hidden!=null){if(hidden.length()==0)edit.remove(HIDDEN);else edit.putString(HIDDEN,hidden.toString());}
+    edit.putString(HomePins.KEY,HomePins.encode(pages.get(0)).toString())
         .putString(KEY,more.toString()).commit();
   }
 

@@ -14,3 +14,11 @@ You can use Home, app search and the widget stack without a Glint account or opt
 | Photos and Watch | Photos uses Android media access to show the images you grant. Sharing hands the selection to the app you choose. Optional watch pairing exchanges supported updates and actions with your paired watch over Bluetooth. |
 
 Android can back up eligible app settings according to your device settings. Glint excludes its connected-service credentials, mirror cache, workspace drafts and exchange files, and watch pairing preferences from Android app backup and device transfer. You can review permissions in **Android Settings → Apps → Glint**. Notification access, usage access and accessibility have their own Android settings.
+
+
+## App updates
+
+Opening Settings → Glint updates checks a small update manifest on GitHub Releases. Downloading an update contacts GitHub and its release CDN. No account credentials, app list, Home layout or personal media are included in the request. The updater verifies the APK download, package name, version and installed signing key before opening Android’s installer. Updates are installed only after you confirm in Android. Home gestures do not show update popups.
+
+
+When the primary weather provider is unavailable, U.S. forecasts can fall back to the National Weather Service. That request contains the same coordinates rounded to about 10 km. City-search results and forecasts are cached; city-search requests are canceled when superseded. The fallback displays only the hourly/daily forecast information it supplies.

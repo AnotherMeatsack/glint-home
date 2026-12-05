@@ -115,8 +115,9 @@ final class SunLight {
   }
 
   /** Sun events for the local day containing {@code time}, found by scanning minute by minute. */
-  static Day day(long time,TimeZone tz){
-    Place p=place(tz);Day d=new Day();d.place=p;
+  static Day day(long time,TimeZone tz){return day(time,tz,place(tz));}
+  static Day day(long time,TimeZone tz,Place p){
+    Day d=new Day();d.place=p;
     Calendar c=Calendar.getInstance(tz);c.setTimeInMillis(time);c.set(Calendar.HOUR_OF_DAY,0);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);
     long start=c.getTimeInMillis();double prev=elevation(start,p.lat,p.lon);
     for(int m=1;m<=1440;m++){

@@ -55,15 +55,11 @@ final class WeatherFeed {
       try{
         double[] pos=position(app);
         android.util.Log.i("GlintWeather","fetching ("+(pos[2]==0?"time zone city":"coarse location")+")");
-        String url=String.format(Locale.US,"https://api.open-meteo.com/v1/forecast?latitude=%.1f&longitude=%.1f"
-          +"&current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,wind_speed_10m"
-          +"&hourly=temperature_2m,weather_code,precipitation_probability&daily=temperature_2m_max,temperature_2m_min"
-          +"&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=2",pos[0],pos[1]);
-        HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
-        h.setConnectTimeout(8000);h.setReadTimeout(10000);h.setRequestProperty("User-Agent","Glint");
-        if(h.getResponseCode()!=200)return;
-        StringBuilder sb=new StringBuilder();try(BufferedReader r=new BufferedReader(new InputStreamReader(h.getInputStream(),"UTF-8"))){String line;while((line=r.readLine())!=null)sb.append(line);}
-        JSONObject j=new JSONObject(sb.toString());
+        JSONObject j=new JSONObject(WeatherData.fetchForecast(pos[0],pos[1]));
+        JSONObject cur=j.optJSONObject("current");if(cur!=null){cur.put("temperature_2m",cur.optDouble("temperature_2m")*9/5+32);cur.put("wind_speed_10m",cur.optDouble("wind_speed_10m")/1.609344);}
+        JSONObject hourly=j.optJSONObject("hourly"),daily=j.optJSONObject("daily");
+        if(hourly!=null)fahrenheit(hourly.optJSONArray("temperature_2m"));
+        if(daily!=null){fahrenheit(daily.optJSONArray("temperature_2m_max"));fahrenheit(daily.optJSONArray("temperature_2m_min"));}
         String place=placeName(app,pos);
         long now=System.currentTimeMillis();
         app.getSharedPreferences(PREFS,0).edit().putString("json",j.toString()).putString("place",place).putLong("at",now).putBoolean("approx",pos[2]==0).apply();
@@ -72,6 +68,8 @@ final class WeatherFeed {
       finally{fetching=false;}
     },"Glint weather").start();
   }
+
+  static void fahrenheit(JSONArray values)throws JSONException{if(values!=null)for(int i=0;i<values.length();i++)if(!values.isNull(i))values.put(i,values.getDouble(i)*9/5+32);}
 
   static void notifyAll(Now n){
     DaylightRenderer.weather(n);

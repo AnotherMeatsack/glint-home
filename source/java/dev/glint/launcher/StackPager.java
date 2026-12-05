@@ -10,6 +10,7 @@ import java.util.ArrayList;
  * Sideways swipes are left to Home, which turns its pages.
  */
 final class StackPager extends ViewGroup {
+  static final float CORNER_DP=26;
   interface OnPage{void page(int index,float position);}
   interface OnHold{void hold(int index,View page);}
   OnHold holdListener;boolean held;
@@ -17,13 +18,14 @@ final class StackPager extends ViewGroup {
   OnPage listener;int page;float offset;           // gesture offset in px; page i rests at i*stride()
   final Spring spring;
   float downX,downY,startOffset;boolean dragging;VelocityTracker velocity;int slop;
+  int dragSelection;boolean crossedCard;
   final float gap;
   boolean contentTouch,touching;
   long lastTouch;
   boolean recentlyTouched(){return touching||android.os.SystemClock.uptimeMillis()-lastTouch<1200;}
   @Override public boolean dispatchTouchEvent(MotionEvent event){
     int action=event.getActionMasked();
-    if(action==MotionEvent.ACTION_DOWN)touching=true;
+    if(action==MotionEvent.ACTION_DOWN){touching=true;dragSelection=Math.round(offset/Math.max(1,stride()));crossedCard=false;}
     boolean handled=super.dispatchTouchEvent(event);
     if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
       touching=false;lastTouch=android.os.SystemClock.uptimeMillis();removeCallbacks(hold);
@@ -36,7 +38,7 @@ final class StackPager extends ViewGroup {
   StackPager(Context c){
     super(c);setClipChildren(true);setClipToPadding(false);
     setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,android.graphics.Outline o){
-      o.setPath(Squircle.path(new android.graphics.RectF(0,0,v.getWidth(),v.getHeight()),Glint.dp(c,26)));
+      o.setPath(Squircle.path(new android.graphics.RectF(0,0,v.getWidth(),v.getHeight()),Glint.dp(c,CORNER_DP)));
     }});setClipToOutline(true);
     slop=ViewConfiguration.get(c).getScaledTouchSlop();
     gap=Glint.dp(c,6);   // the next card waits fully out of view until you swipe
@@ -55,12 +57,14 @@ final class StackPager extends ViewGroup {
   }
   @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
     int w=r-l,h=b-t;
-    for(int i=0;i<pages.size();i++)pages.get(i).layout(0,0,w,h);
+    for(int i=0;i<pages.size();i++){pages.get(i).layout(0,0,w,h);if(changed&&i==page)invalidateContent(pages.get(i));}
     // Every card stays inside the stack's frame, including while changing pages.
     setClipBounds(new android.graphics.Rect(0,0,w,h));
     if(!spring.running&&!dragging){offset=page*stride();spring.snap(offset);}
     apply();
   }
+
+  static void invalidateContent(View view){view.invalidate();if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)invalidateContent(group.getChildAt(i));}}
 
   /** Pages are positioned with translation so neighbours can carry depth without relayout. */
   boolean slide=true;
@@ -142,20 +146,27 @@ final class StackPager extends ViewGroup {
 
   void dragBy(float dy){
     offset=Glint.clamp(startOffset-dy,0,Math.max(0,count()-1)*stride());
+    float pos=offset/stride();
+    int nearest=Math.round(pos);
+    if(nearest!=dragSelection&&Math.abs(pos-dragSelection)>.54f){
+      dragSelection=nearest;crossedCard=true;Haptics.tick(this);
+    }
     apply();
   }
 
   void finishDrag(float velocityY,boolean cancel){
     int from=page;
-    float s=stride(),travel=offset/s-from;
-    float projected=travel-velocityY*0.15f/s;
-    int step=Math.abs(projected)>=0.30f?(projected>0?1:-1):0;
-    page=cancel?from:Math.max(0,Math.min(count()-1,from+step));
+    float s=stride(),travel=(offset-startOffset)/s;
+    int target=dragSelection;
+    // Before crossing a detent, a short deliberate flick can still advance once.
+    if(!crossedCard&&Math.abs(travel)>.15f&&-velocityY*travel>0&&Math.abs(velocityY)>s*1.5f)
+      target=Math.max(0,Math.min(count()-1,target+(travel>0?1:-1)));
+    page=cancel?from:target;
     dragging=false;spring.snapQuiet(offset);
     float remaining=page*s-offset;
     float speed=Glint.clamp(-velocityY,Math.min(0,remaining*12),Math.max(0,remaining*12));
     spring.tune(Spring.PAGE_SETTLE).fling(page*s,speed,null);
-    if(page!=from)Haptics.tick(this);
+    if(!cancel&&page!=dragSelection)Haptics.tick(this);
   }
 
   /**

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.glint.testpack">
+ <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
+ <application android:hasCode="false" android:label="Glint Test Icons">
+  <activity android:name="android.app.Activity" android:exported="true">
+   <intent-filter><action android:name="com.novalauncher.THEME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+  </activity>
+ </application>
+</manifest>

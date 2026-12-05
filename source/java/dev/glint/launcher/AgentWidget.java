@@ -73,7 +73,7 @@ class AgentWidget extends FrameLayout {
     setContentDescription(AgentWorkspace.name(item.provider)+". "+item.phaseText()+". "+item.title+". Peek, reply, or keep this update.");
   }
   boolean polling;
-  boolean visibleForUpdates(){return h!=null&&h.resumed&&isAttachedToWindow()&&getWindowVisibility()==VISIBLE&&isShown()&&h.open.isEmpty()&&Math.abs(h.homePos)<.001f;}
+  boolean visibleForUpdates(){return h!=null&&h.resumed&&isAttachedToWindow()&&getWindowVisibility()==VISIBLE&&isShown()&&h.open.isEmpty()&&h.stackHome>=0&&Math.abs(h.homePos-h.stackHome)<.001f;}
   void syncUpdates(){
     boolean active=visibleForUpdates();if(active==polling)return;polling=active;removeCallbacks(tick);if(active)post(tick);
   }

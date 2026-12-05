@@ -68,6 +68,10 @@ final class Squircle {
   static String style(Context c){
     SharedPreferences p=c.getSharedPreferences("appearance",0);
     if(watcher==null)watch(p);
+    if(p.getBoolean("iphone_theme",false)){
+      int night=c.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+      return night==android.content.res.Configuration.UI_MODE_NIGHT_YES?DARK:LIGHT;
+    }
     String s=p.getString("icon_style",LIGHT);
     if(AUTO.equals(s))return autoStyle(c);
     return DARK.equals(s)||TINTED.equals(s)||GLASS.equals(s)?s:LIGHT;
@@ -82,7 +86,7 @@ final class Squircle {
   static boolean live(String pkg){return pkg!=null&&"Clock".equals(custom(pkg));}
 
   /** Cache key: package, size and day; then the appearance (and tint) unless light; then the minute for live icons. */
-  static String key(Context c,String pkg,int px){return key(pkg,px,style(c));}
+  static String key(Context c,String pkg,int px){return key(pkg,px,style(c))+"|pack:"+IconPacks.selected(c);}
   static String key(String pkg,int px,String style){
     Date now=new Date();
     StringBuilder k=new StringBuilder(pkg).append('@').append(px).append('#').append(new SimpleDateFormat("yyyyMMdd",Locale.US).format(now));
@@ -95,12 +99,14 @@ final class Squircle {
 
   /** Returns a masked, lit icon bitmap of the requested pixel size in the current appearance. */
   static Bitmap app(Context c,String pkg,int px){
-    String style=style(c),key=key(pkg,px,style);
+    String style=style(c),key=key(c,pkg,px);
     Bitmap hit=cache.get(key);if(hit!=null)return hit;
     // Folders you made, and icons you chose for an app, come first.
     if(Folders.is(pkg)){Bitmap f=folderIcon(c,pkg,px);cache.put(key,f);return f;}
     Bitmap own=Folders.customIcon(c,pkg);
     if(own!=null){Bitmap o=render(new BitmapDrawable(c.getResources(),own),px,true);own.recycle();cache.put(key,o);return o;}
+    Drawable packed=IconPacks.icon(c,pkg);
+    if(packed!=null){Bitmap out=Bitmap.createBitmap(px,px,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(out);packed.setBounds(0,0,px,px);packed.draw(canvas);cache.put(key,out);return out;}
     String custom=custom(pkg);Drawable source=null;
     if(custom==null)try{source=c.getPackageManager().getApplicationIcon(pkg);}catch(PackageManager.NameNotFoundException e){custom="Apps";}
     Bitmap out;
