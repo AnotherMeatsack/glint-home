@@ -1,5 +1,12 @@
 # Glint verification history
 
+## Version 1.4.2 return correction
+
+The old return path failed the new first-resume check because Home was still dimmed. The fix restores launch state before refreshing apps or cards, removes the return focus spring, restores badges immediately, and keeps the underlying screen opaque during Glint activity close transitions. Returning with Home closes launcher overlays immediately. Unlock arrival and ordinary overlay interactions retain their own behavior.
+
+The release is checked on Android 12 and Android 13 disposable emulators using the first-resume checks, external and internal app returns, alternative launch styles, Reduce Motion, and the clear-glass regression. The official public 1.4.1/code 39 to 1.4.2/code 40 upgrade must preserve saved app preferences, match the installed APK bytes and retain the existing public signing certificate. Source, APK and ZIP privacy scans exclude the personal edition, signing keys and private feed configuration. An extracted-kit rebuild must match all unsigned APK payload entries. Emulator assertions do not establish physical-device frame pacing or the feel of Samsung’s system gesture.
+
+
 ## Version 1.4.1 release checks
 
 The public export uses `dev.glint.launcher`, version 1.4.1/code 39, with personal defaults disabled. Source, documentation, APK/JAR entries and the release archive are scanned for owner identifiers, local paths, private network endpoints, credentials and key material. Only allowlisted Android files, public documentation and existing emulator showcase media are exported. The Mac companion, private Git history, physical-phone captures, signing keys and private updater configuration are excluded.
@@ -15,10 +22,10 @@ The original screenshot gallery and gesture video below predate the clear-glass 
 
 ## Release signature
 
-Version 1.4.1 uses the existing public release key and version code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
+Version 1.4.2 uses the existing public release key and version code 40. Version 1.4.1 used code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
-- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.1.apk`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.2.apk`
 - Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
 
 If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.

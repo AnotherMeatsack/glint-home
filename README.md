@@ -4,9 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.4.1 for Android](downloads/Glint-1.4.1.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.4.2 for Android](downloads/Glint-1.4.2.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
-Version 1.4.1 adds clear glass with a sharp center and refracting edges, weather-tinted cards, and a liquid drop that follows touch or S Pen hover on Android 13 and later. Android 12 keeps the translucent fallback.
+Version 1.4.2 removes the extra fade, blur and zoom when returning from an app. Home is clear on its first return frame. The 1.4.1 update added clear glass with a sharp center and refracting edges, weather-tinted cards, and a liquid drop that follows touch or S Pen hover on Android 13 and later. Android 12 keeps the translucent fallback.
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 

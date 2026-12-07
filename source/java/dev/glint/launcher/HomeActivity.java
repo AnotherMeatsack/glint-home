@@ -76,7 +76,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   final BroadcastReceiver system=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
     String a=i.getAction();if(a==null)return;
     switch(a){
-      // Only develop on unlock if Home was what you were looking at; returning from an app later racks focus instead.
+      // Only prepare the unlock reveal while Home is visible. Ordinary app returns restore Home immediately.
       case Intent.ACTION_SCREEN_OFF:if(started){closeAll(false);if(grid!=null)setEditing(false);prepareReveal();}break;
       case Intent.ACTION_USER_PRESENT:handler.post(HomeActivity.this::reveal);break;
       case Intent.ACTION_TIMEZONE_CHANGED:{Context app=getApplicationContext();if(ICloudSync.connected(app))try{ICloudSync.SYNC.execute(()->ICloudSync.syncNow(app,false));}catch(Exception ignored){}if(resumed)refreshAll(false);break;}
@@ -98,6 +98,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   @Override protected void onResume(){
     super.onResume();resumed=true;
+    // Restore before loading apps or refreshing cards, so the first return frame is already clear.
+    if(!revealPending)returnFromApp();
     loadApps();handler.post(revealInstalls);
     restoreLaunchSource();
     if(launchCard.getVisibility()==View.VISIBLE&&!launched){launchCard.finish();}
@@ -114,7 +116,6 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     weatherLive();
     linkICloud();
     if(Welcome.needed(this))handler.post(()->{if(resumed&&open.isEmpty()&&!editingHome&&Welcome.needed(this))Welcome.open(this);});
-    if(launched&&!revealPending){launched=false;returnFromApp();}
     handler.post(this::reveal);
     // Never leave Home hidden: if the unlock signal was missed, show it anyway.
     handler.postDelayed(()->{if(revealPending&&resumed&&!locked())reveal();},900);
@@ -152,7 +153,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     previews(intent);
     for(Dialog d:new ArrayList<>(dialogs))d.dismiss();dialogs.clear();
     boolean busy=!open.isEmpty()||editingHome;
-    closeAll(true);setEditing(false);
+    closeAll(alreadyHome);setEditing(false);
     // Pressing Home while already home: back to the first page, like iPhone.
     if(!busy&&alreadyHome&&intent.getAction()!=null&&intent.getAction().startsWith("android.intent.action.MAIN")){if(Math.abs(homePos)>0.01f)goHome(true);else if(stack.page!=0)stack.go(0,true);}
     else if(!alreadyHome&&Math.abs(homePos-pager.page)>0.01f)pager.go(pager.page,false);
@@ -1271,17 +1272,12 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     springFocus().tune(scaled(Spring.SNAPPY)).to(0.55f);
   }
 
-  /**
-   * Coming back from an app, iPhone-style: Home starts slightly zoomed in and soft, centred on the app's icon, and
-   * settles out as the window lands; the icon gives a small settle of its own as the window becomes it.
-   */
+  /** Home is ready underneath the returning app window; never begin a second fade, blur or zoom. */
   void returnFromApp(){
-    View icon=returning;returning=null;
-    if(!StudioMotion.enabled(this)){springFocus().snap(1);return;}
-    Spring s=springFocus();
-    if(s.value>0.9f){s.snapQuiet(1);zoomAround(icon);s.snapQuiet(0.8f);}
-    s.tune(scaled(new float[]{0.42f,0.96f})).to(1);
-    if(icon!=null){Spring.on(icon,Spring.SCALE).snap(0.94f);Spring.on(icon,Spring.SCALE).tune(new float[]{0.36f,0.7f}).to(1);}
+    // Cancel a previously scheduled badge reveal as well as the focus spring.
+    badgesGated=false;
+    forEachBadge(b->{b.animate().cancel();b.setAlpha(1);});
+    resetLaunch();
   }
   /** System app transitions run at the user's animation scale (0.5x here); keep Home's rack focus in step. */
   float[] scaled(float[] preset){float k=Settings.Global.getFloat(getContentResolver(),Settings.Global.TRANSITION_ANIMATION_SCALE,1f);k=Math.max(0.5f,Math.min(1f,k));return new float[]{preset[0]*k,preset[1]};}

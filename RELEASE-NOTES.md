@@ -1,20 +1,21 @@
-# Glint 1.4.1 — Clear glass
+# Glint 1.4.2 — Immediate return to Home
 
-Glint now keeps wallpaper sharp through the center of its glass, with refraction and subtle color separation at the edges. Weather cards add a translucent tint for the current conditions, and the glass stays aligned as you move between Home and the widget wall.
+Home is clear and fully visible as soon as you return from an app. The previous version started a separate blur, dimming and zoom animation after the app window was already closing, which made Home look delayed.
 
-- A liquid drop follows touch across Home, widgets and the App Library, including S Pen hover. Turn it off in Glint settings; Reduce Motion also disables the drop.
-- Glass follows the scale of moving cards, with gentler highlights, improved text contrast and rounded widget-stack clipping.
-- Choose a wallpaper photo through Glint to let the glass bend the same photo behind it. The copy stays on the phone. If an existing wallpaper cannot be read, glass uses a translucent fallback.
-- Keeps the continuous app-opening fix, dock editing, icon packs, widget resizing and signed updates from 1.3.1.
+- Restores Home before app-list and widget refreshes run.
+- Removes the return focus spring and delayed notification-badge fade.
+- Keeps Home opaque beneath Glint’s own closing screens.
+- Closes Search and Library immediately when returning with Home, while keeping their animations when you are already on Home.
+- Preserves clear glass, weather tinting, the liquid touch effect, layout, dock, icon packs and the app-opening transition.
 
 ## Upgrade
 
-Install **Glint-1.4.1.apk** over the official public edition. The package remains `dev.glint.launcher`, with the existing public signing key and version code 39 (1.3.1 used 38). Android may ask you to choose Glint as Home again.
+Install **Glint-1.4.2.apk** over the official public edition. The public package and signing key are unchanged; version code 40 follows 1.4.1/code 39. Layout and saved data stay in place. Android may ask you to choose Glint as Home again.
 
-The personal edition retains its separate package, signing identity, stored settings and private update configuration. This public APK does not update the personal edition.
+The personal edition has its own package, signer and private update feed. The public APK does not replace it.
 
-## Requirements and limits
+## Verification
 
-Android 12 or later. The refracting glass and touch drop use Android 13+ shaders; Android 12 uses a translucent fallback. Wallpaper refraction requires a readable static wallpaper or a photo chosen through Glint. Other live wallpapers cannot be sampled.
+The launch regression checks Home’s state directly inside the resume callback, before waiting for animations. It checks opacity, scale, blur visibility, badge gating and focus-spring state. See [verification](VERIFICATION.md) for release checks and device limits.
 
-Screenshots and the older gesture demo predate this glass update. See [verification](VERIFICATION.md) for checks and remaining device-review limits.
+Android 12 or later. Refracting glass uses Android 13+; Android 12 retains its translucent fallback. Physical return timing and feel still need in-hand review.
