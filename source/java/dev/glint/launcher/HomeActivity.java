@@ -40,6 +40,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   HomeHistory homeHistory;
   HomeInstalls homeInstalls;
   float launchFocus=1,revealFocus=1;Spring launchSpring;boolean launched;long launchedAt;
+  /** Coming back from an app: 0 = just back (small, blurred, dimmed), 1 = landed. See {@link #land()}. */
+  float landFocus=1;Spring landSpring;long landStartedAt;boolean awayInApp;View landScrim;
   boolean revealPending,resumed,started;long preparedAt,userPresentAt;
   int stackPageSaved;
   // ---- Window shape: one page on a phone-width window, a spread of two on a wide one, the fold or hinge between ----
@@ -114,6 +116,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     super.onStop();started=false;widgets.stop();setEditing(false);if(posture!=null)posture.stop();if(homeHistory!=null)homeHistory.flush();launchCard.finish();handler.removeCallbacks(dropCard);
     PowerManager pm=getSystemService(PowerManager.class);
     if(pm!=null&&!pm.isInteractive()){closeAll(false);setEditing(false);prepareReveal();}
+    else if(!isFinishing())awayInApp=true;   // an app (or another Glint screen) covered Home: it lands when you come back
   }
   @Override protected void onResume(){
     super.onResume();resumed=true;
@@ -122,8 +125,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     // Unlocked straight into an app (a notification, the camera) and only now coming Home: that was not an unlock to
     // Home, so there is nothing to arrive. Home is simply there, still, with no replayed arrival and no haptic.
     if(revealPending&&userPresentAt>preparedAt&&SystemClock.uptimeMillis()-userPresentAt>1500&&!locked())settleReveal();
-    // Restore before loading apps or refreshing cards, so the first return frame is already clear.
+    // Restore the launch state before loading apps or refreshing cards; then, back from an app, Home lands.
+    boolean back=awayInApp&&!revealPending;awayInApp=false;
     if(!revealPending)returnFromApp();
+    if(back)land();
     loadApps();handler.post(revealInstalls);
     restoreLaunchSource();
     if(launchCard.getVisibility()==View.VISIBLE&&!launched){launchCard.finish();}
@@ -279,6 +284,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       handler.postDelayed(()->badge.animate().alpha(1).setDuration(180).start(),Math.round(520*Math.max(0.5f,Math.min(1.5f,k))));}
     reply.setData(data);
     try{callback.replyTo.send(reply);android.util.Log.i("GlintHome","gesture contract answered for "+cn.getPackageName()+" at "+r);}catch(Exception e){android.util.Log.w("GlintHome","gesture contract reply failed",e);}
+    // The window is flying home now: Home lands at the same time, not after it.
+    land();
   }
   void logNewIntent(Intent intent){
     Bundle x=intent.getExtras();
@@ -361,6 +368,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       @Override public View pill(){return bridgeable(searchPill);}
     });
     mirror=new Mirror(this,stage);mirror.setVisibility(View.GONE);root.addView(mirror,new FrameLayout.LayoutParams(-1,-1));
+    // Darkens wallpaper and Home together while an app opens over Home or Home lands after one, as on iPhone.
+    landScrim=new View(this);landScrim.setBackgroundColor(0xFF000000);landScrim.setAlpha(0);landScrim.setVisibility(View.GONE);
+    landScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);root.addView(landScrim,new FrameLayout.LayoutParams(-1,-1));
     LiquidGlass.stage=stage;LiquidGlass.stageDim=()->todayScrim==null||todayScrim.getVisibility()!=View.VISIBLE?0:todayScrim.getAlpha()*(0x8C/255f);
     // The Today View dims the light behind it as it slides in.
     todayScrim=new View(this);todayScrim.setBackgroundColor(0x8C000000);todayScrim.setAlpha(0);todayScrim.setVisibility(View.INVISIBLE);stage.addView(todayScrim,new FrameLayout.LayoutParams(-1,-1));
@@ -1638,8 +1648,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   final Runnable restoreSource=this::restoreLaunchSource;
 
   /**
-   * iPhone: the app grows out of its icon while Home zooms in toward that same icon and softens behind it.
-   * Home's zoom is centred on the icon, so the icon itself never moves and the app window stays attached to it.
+   * iPhone: the app grows out of its icon while Home blurs and darkens behind it (see applyFocus). Home no longer
+   * zooms for this; the pivot is still set so anything that does scale Home stays centred on the icon.
    */
   void anticipate(View from){
     if(from==null||!from.isAttachedToWindow())return;
@@ -1660,7 +1670,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(from!=null&&from.isAttachedToWindow()&&StudioMotion.enabled(this)&&!style.equals("none")){
       if(style.equals("clip"))o=ActivityOptions.makeClipRevealAnimation(from,0,0,from.getWidth(),from.getHeight());
       // Animate the ready window over Home, with enough travel to see the motion. No placeholder or delayed dispatch.
-      else o=ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold);
+      else o=ActivityOptions.makeCustomAnimation(this,openFrom(from),R.anim.home_hold);
     }else o=StudioMotion.enabled(this)&&!style.equals("none")?ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold):ActivityOptions.makeCustomAnimation(this,0,0);
     // Other apps show their own icon while they start. Glint's own apps start on their own dark background instead of
     // a white card with the launcher's logo.
@@ -1668,6 +1678,20 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(Build.VERSION.SDK_INT>=33)o.setSplashScreenStyle(own?android.window.SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR:android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON);
     return o;
   }
+
+  /**
+   * The app grows out of its icon, as on iPhone: one of 24 generated openings (res/anim/app_open_cC_rR.xml), the one
+   * whose small starting card sits over this icon's column (of 4) and row (of 6).
+   */
+  int openFrom(View from){
+    int[] a=new int[2];from.getLocationOnScreen(a);
+    float u=(a[0]+from.getWidth()*from.getScaleX()/2f)/Math.max(1,root.getWidth()),v=(a[1]+from.getHeight()*from.getScaleY()/2f)/Math.max(1,root.getHeight());
+    int c=nearest(u,OPEN_COLUMNS),r=nearest(v,OPEN_ROWS);
+    int id=getResources().getIdentifier("app_open_c"+c+"_r"+r,"anim",getPackageName());
+    return id!=0?id:R.anim.app_open;
+  }
+  static final float[] OPEN_COLUMNS={0.125f,0.375f,0.625f,0.875f},OPEN_ROWS={0.12f,0.27f,0.42f,0.57f,0.72f,0.92f};
+  static int nearest(float x,float[] at){int best=0;for(int i=1;i<at.length;i++)if(Math.abs(at[i]-x)<Math.abs(at[best]-x))best=i;return best;}
 
   void expandFrom(View from,String pkg){
     int[] a=new int[2],r=new int[2];from.getLocationOnScreen(a);root.getLocationOnScreen(r);
@@ -1686,6 +1710,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   final Runnable dropCard=()->{if(launchCard.getVisibility()==View.VISIBLE)launchCard.animate().alpha(0).setDuration(160).withEndAction(()->{launchCard.finish();launchCard.setAlpha(1);}).start();};
 
   void recedeForLaunch(){
+    settleLanding();
     launched=true;launchedAt=SystemClock.uptimeMillis();
     if(daylight!=null)daylight.setActive(false);if(glassMotion!=null)glassMotion.setActive(false);if(todayView!=null)todayView.setActive(false);weatherTicking=false;Choreographer.getInstance().removeFrameCallback(weatherFrame);
     // If nothing actually covered Home (e.g. a notification that only ran a broadcast), come back into focus.
@@ -1695,7 +1720,27 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     springFocus().tune(scaled(Spring.SNAPPY)).to(0.55f);
   }
 
-  /** Home is ready underneath the returning app window; never begin a second fade, blur or zoom. */
+  /**
+   * Back from an app, as on iPhone (studied frame by frame from the owner's recording): Home starts a little small
+   * (94%), blurred and dimmed, as if it had been waiting behind the app, and lands full size and sharp in about a
+   * quarter of a second, with no bounce, while the app's window flies into its icon. The gesture's message and the
+   * return itself can both ask; one landing plays. Reduce Motion and the Instant opening style skip it.
+   */
+  void land(){
+    if(!StudioMotion.enabled(this)||revealPending||"none".equals(getSharedPreferences("appearance",0).getString("launch_style","scale")))return;
+    if(landSpring!=null&&landSpring.running&&SystemClock.uptimeMillis()-landStartedAt<450)return;
+    landStartedAt=SystemClock.uptimeMillis();
+    stage.setPivotX(stage.getWidth()/2f);stage.setPivotY(stage.getHeight()/2f);
+    landSpring().snap(0);applyFocus();
+    landSpring().tune(scaled(LAND)).to(1);
+  }
+  /** About 0.28 s to rest and no overshoot: the owner's iPhone lands Home in about a quarter of a second. */
+  static final float[] LAND={0.3f,1f};
+  Spring landSpring(){if(landSpring==null)landSpring=new Spring(stage,1,v->{landFocus=v;applyFocus();},0.002f);return landSpring;}
+  /** Ends a landing at once (a launch, a test). */
+  void settleLanding(){if(landSpring!=null)landSpring.snap(1);landFocus=1;applyFocus();}
+
+  /** Home is ready underneath the returning app window; the landing (see land) is the only motion on return. */
   void returnFromApp(){
     // Cancel a previously scheduled badge reveal as well as the focus spring.
     badgesGated=false;
@@ -2040,8 +2085,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     boolean rich=StudioMotion.rich(this);
     // Overlays push Home back; launching an app pulls it forward toward the icon (pivot set by zoomAround).
     float fo=Math.max(0,Math.min(1,revealFocus*shrink));
-    float zoom=1+0.04f*Math.max(0,Math.min(1,(1-launchFocus)/0.45f));
-    float scale=(revealFocus<1?1+0.06f*(1-revealFocus):0.92f+0.08f*fo)*zoom;
+    // Opening an app blurs and dims Home behind it (iPhone doesn't zoom Home for this); coming back, Home lands.
+    float launchAmount=Math.max(0,Math.min(1,(1-launchFocus)/0.45f)),landAmount=1-Math.max(0,Math.min(1,landFocus));
+    float away=Math.max(launchAmount,landAmount);
+    float scale=(revealFocus<1?1+0.06f*(1-revealFocus):0.92f+0.08f*fo)*(1-0.06f*landAmount);
     if(launchFocus>=0.999f&&!launched&&(launchSpring==null||!launchSpring.running)&&(stage.getPivotX()!=stage.getWidth()/2f||stage.getPivotY()!=stage.getHeight()/2f)){stage.setPivotX(stage.getWidth()/2f);stage.setPivotY(stage.getHeight()/2f);}
     stage.setScaleX(scale);stage.setScaleY(scale);
     // While Home recedes behind a sheet or zooms for an app, its glass only moves because of that scale: hold it.
@@ -2050,7 +2097,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     // App windows move over a sharp Home. Only launcher overlays and unlock use rack focus.
     // Rack focus: a blurred mirror of Home fades in over the sharp one. The blur itself never changes size, so Android
     // renders it once and reuses it; animating the blur radius instead re-blurs the whole screen every frame.
-    float amount=Math.max(0,Math.min(1,(1-f)/0.45f));boolean mirrorOn=rich&&amount>0.004f;   // fully open overlays reach 1: sharp Home stops drawing
+    float amount=Math.max(Math.max(0,Math.min(1,(1-f)/0.45f)),away);boolean mirrorOn=rich&&amount>0.004f;   // fully open overlays reach 1: sharp Home stops drawing
+    // While an app opens or Home lands, the wallpaper blurs and darkens with Home, so the whole screen recedes.
+    boolean withWallpaper=away>0.004f;if(mirror.wallpaper!=withWallpaper){mirror.wallpaper=withWallpaper;mirror.recorded=false;mirror.invalidate();}
+    float dark=0.34f*away;landScrim.setAlpha(dark);int scrimVis=dark>0.004f?View.VISIBLE:View.GONE;if(landScrim.getVisibility()!=scrimVis)landScrim.setVisibility(scrimVis);
     float base=rich?0.3f+0.7f*fd:Math.max(0.06f,Math.min(1-cover*0.94f,1-sheet*0.55f));
     if(revealFocus>=1||mirrorOn)stage.setAlpha(base*(mirrorOn?1-amount:1)*(1-overview));
     // The overview animates a sharp copy of the page itself; its original must not ghost behind that copy.
@@ -2108,17 +2158,24 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   Mirror mirror;
   /** A live copy of another view's content drawn through a RenderEffect (the shared basis for rack focus and glass). */
   static final class Mirror extends View {
-    final View source;final RenderNode node=new RenderNode("rose-mirror");float radius=-1;boolean recorded;
+    final View source;final RenderNode node=new RenderNode("rose-mirror"),back=new RenderNode("rose-mirror-wallpaper");float radius=-1;boolean recorded,wallpaper;
+    final Paint wallPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     Mirror(Context c,View source){super(c);this.source=source;setWillNotDraw(false);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);}
-    void radius(float r){if(r==radius)return;radius=r;if(Build.VERSION.SDK_INT>=31)node.setRenderEffect(r>0.5f?RenderEffect.createBlurEffect(r,r,Shader.TileMode.CLAMP):null);invalidate();}
+    void radius(float r){if(r==radius)return;radius=r;if(Build.VERSION.SDK_INT>=31){RenderEffect e=r>0.5f?RenderEffect.createBlurEffect(r,r,Shader.TileMode.CLAMP):null;node.setRenderEffect(e);back.setRenderEffect(e);}invalidate();}
     @Override protected void onDraw(Canvas c){
       if(!c.isHardwareAccelerated()||source.getWidth()==0)return;
       if(!recorded||node.getWidth()!=source.getWidth()||node.getHeight()!=source.getHeight()){
         // Recording references the source's children's live display lists, so their changes show up without re-recording.
         node.setPosition(0,0,source.getWidth(),source.getHeight());
         RecordingCanvas rc=node.beginRecording();try{source.draw(rc);}finally{node.endRecording();}
+        // The wallpaper itself, when Glint has a copy of it: it stays put (not scaled with Home) and blurs with it.
+        if(wallpaper&&GlassWallpaper.ready()){
+          back.setPosition(0,0,getWidth(),getHeight());wallPaint.setShader(GlassWallpaper.sharp(getWidth(),getHeight()));
+          RecordingCanvas bc=back.beginRecording();try{bc.drawRect(0,0,getWidth(),getHeight(),wallPaint);}finally{back.endRecording();}
+        }
         recorded=true;
       }
+      if(wallpaper&&GlassWallpaper.ready()&&back.hasDisplayList())((RecordingCanvas)c).drawRenderNode(back);
       c.save();c.translate(source.getLeft()-getLeft(),source.getTop()-getTop());c.concat(source.getMatrix());
       ((RecordingCanvas)c).drawRenderNode(node);c.restore();
     }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated (see HomeActivity.openFrom): the app grows out of an icon in column 2 of 4, row 2 of 6, as on iPhone.
+     It starts as a small opaque card centred on the icon (18% of the screen) and settles in 0.3 s. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="true"
+    android:interpolator="@interpolator/app_settle" android:duration="300">
+    <alpha android:fromAlpha="1" android:toAlpha="1"/>
+    <scale android:fromXScale="0.18" android:toXScale="1" android:fromYScale="0.18" android:toYScale="1"
+        android:pivotX="65.2%" android:pivotY="40.2%"/>
+</set>

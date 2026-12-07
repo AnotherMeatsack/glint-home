@@ -1,16 +1,22 @@
-# Glint 1.5.1 — One glass
+# Glint 1.5.2 — Clear glass and iPhone motion
 
-Over a photo wallpaper, every glass surface now reads the same.
+## Glass that looks like glass
 
-- **The dock, Search, folders, the App Library and Control Center** get the same dark glass as the widgets over a bright or colourful photo. Before, each chose its own tint, so the dock and Search could wash out where the widgets read clearly.
-- **White-tinted glass turns dark** over a photo, so words stay readable.
-- **The edit bar's buttons** (Widget, Settings, Wallpaper, Undo and Redo) sit straight on the wallpaper. They now use the same dark glass instead of a white fill.
+- Over a photo wallpaper, the widgets, dock, Search, folders, the App Library and Control Center are clear glass again: colourful, bending the picture behind them, and all matching. Only the brightest parts of the photo are softened.
+- Light words carry a soft shadow, as on iPhone's clear widgets, so they stay readable on a bright picture.
+- The edit bar's buttons (Widget, Settings, Wallpaper, Undo and Redo) use the same glass. 1.5.1's darker smoke is gone.
 
-Daylight's look is unchanged. Upgrading from 1.5 or 1.4.4 keeps your arrangement and settings.
+## Opening and closing, as on iPhone
+
+- **Coming back from an app,** Home lands the way iPhone's does. It starts a little small, blurred and dimmed behind the app, then settles at full size and sharp in about a quarter of a second, with no bounce. With gesture navigation this starts as you swipe, while the app flies into its icon.
+- **Opening an app,** Home blurs and darkens behind it instead of zooming, and the app grows from a small card over its own icon.
+- Reduce Motion and the Instant opening style still skip all of it.
+
+Upgrading keeps your arrangement and settings.
 
 # Glint 1.5 — Adaptive
 
-Everything below arrived in 1.5 and is included in 1.5.1.
+Everything below arrived in 1.5 and is included in 1.5.2.
 
 Glint now fits the screen it runs on: phones, tablets, foldables and split screen. Your arrangement stays exactly as you made it.
 

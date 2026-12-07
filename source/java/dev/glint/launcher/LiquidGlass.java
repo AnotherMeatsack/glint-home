@@ -54,7 +54,7 @@ final class LiquidGlass {
     + "uniform float materialize;\n"      // 0..1: glass appears by ramping its lensing and light, not its alpha
     + "uniform float2 vscale;\n"           // the view's on-screen scale (cards grow in, glass swells under the finger)
     + "uniform float dim;\n"              // 0..1: a scrim between the wallpaper and this glass (widget wall, App Library)
-    + "uniform float legible;\n"          // 0..1: how hard the glass calms a bright or vivid photo so white words always read
+    + "uniform float legible;\n"          // 0..1: over a photo, tame only its brightest parts; the glass stays clear
     + "layout(color) uniform half4 tint;\n"
     + "float3 sdg(float2 p, float4 rc, float r){\n"
     + "  float2 h = 0.5 * (rc.zw - rc.xy);\n"
@@ -121,16 +121,16 @@ final class LiquidGlass {
     + "  float y = dot(c, float3(0.2126, 0.7152, 0.0722));\n"
     + "  c = mix(float3(y), c, face.z);\n"
     + "  c = face.x + c * (face.y - face.x);\n"
-      // Legibility. Over Daylight a gentle roll-off is enough. Over a photo the glass adapts to what is behind it, like
-      // iOS 26: dark parts pass through untouched; bright parts are compressed above a knee, and vivid colour is calmed
-      // where it was bright, so white words keep about 7:1 contrast on a sunlit lawn or a white wall.
+      // Legibility. Over Daylight a gentle roll-off is enough. Over a photo the glass stays clear and colourful (the
+      // owner wants it to look like glass, not smoke): only the brightest parts are softened, so a white sky or wall
+      // never swallows the words. The words carry a soft shadow for the rest (Glint.style).
     + "  float yl = dot(c, float3(0.2126, 0.7152, 0.0722));\n"
     + "  if (legible > 0.0) {\n"
-    + "    float knee = 0.30;\n"
-    + "    float squeeze = yl > knee ? (knee + (yl - knee) * 0.22) / yl : 1.0;\n"
+    + "    float knee = 0.62;\n"
+    + "    float squeeze = yl > knee ? (knee + (yl - knee) * 0.5) / yl : 1.0;\n"
     + "    c *= mix(1.0, squeeze, legible);\n"
     + "    float vivid = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n"
-    + "    float calm = legible * 0.45 * smoothstep(0.12, 0.45, vivid) * smoothstep(0.18, 0.6, yl);\n"
+    + "    float calm = legible * 0.12 * smoothstep(0.2, 0.5, vivid) * smoothstep(0.5, 0.9, yl);\n"
     + "    c = mix(c, float3(dot(c, float3(0.2126, 0.7152, 0.0722))), calm);\n"
     + "  } else {\n"
     + "    c *= 1.0 - 0.18 * smoothstep(0.5, 1.4, yl);\n"   // gentle: highlights keep their detail
@@ -252,7 +252,7 @@ final class LiquidGlass {
   static final class Surface extends Drawable {
     final View host;float radiusDp;Style style;int tint;
     final Glint.GlassDrawable fallback;
-    /** Over a picture the glass can't see (set outside Glint): dark smoked glass, so white words read on any wallpaper. */
+    /** Over a picture the glass can't see (set outside Glint): smoked glass, dark enough for white words on any wallpaper. */
     final Glint.GlassDrawable smoke;
     final float[] rects=new float[16],radii=new float[4];int extra;   // extra members, in local px
     float press,touchX,touchY,materialize=1f;ValueAnimator anim;
@@ -308,7 +308,7 @@ final class LiquidGlass {
     Surface(View host,float radiusDp,Style style,int tint){
       this.host=host;this.radiusDp=radiusDp;this.style=style;this.tint=tint;
       fallback=new Glint.GlassDrawable(host.getContext(),radiusDp,style==Style.CLEAR?0x24FFFFFF:0x1FFFFFFF);
-      smoke=new Glint.GlassDrawable(host.getContext(),radiusDp,style==Style.CLEAR?0x8C141416:0xA6141416);
+      smoke=new Glint.GlassDrawable(host.getContext(),radiusDp,style==Style.CLEAR?0x66141416:0x80141416);
       SURFACES.add(this);node.setUseCompositingLayer(true,null);
       host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
         @Override public void onViewAttachedToWindow(View v){if(v.getBackground()==Surface.this)watch(v);}
@@ -385,8 +385,7 @@ final class LiquidGlass {
         g.setFloatUniform("light",lx/len,ly/len);
         g.setFloatUniform("spec",clear?0.42f:0.48f);
         g.setFloatUniform("edgeDark",0.14f);
-        // Over a photo the face no longer boosts saturation: a vivid wallpaper is what makes words hard to read.
-        g.setFloatUniform("face",clear?0.06f:0.125f,clear?1.06f:1.125f,photo?1f:clear?1.1f:1.3f,0.05f);
+        g.setFloatUniform("face",clear?0.06f:0.125f,clear?1.06f:1.125f,clear?1.1f:1.3f,0.05f);
         g.setFloatUniform("touch",touchX,touchY,press);
         g.setFloatUniform("materialize",materialize);
         int t=photo?overPhoto(tint,clear):tint;
@@ -425,15 +424,13 @@ final class LiquidGlass {
   }
 
   /**
-   * Over a photo every glass is one material, whatever tint its surface asked for: at least as smoky as the widgets
-   * (clear glass a little less), and white-tinted glass turns to smoke, since white glass over a bright picture washes
-   * words out. Stronger tints (sheets, coloured cards) are kept.
+   * Over a photo every glass is one material, whatever tint its surface asked for, so the dock, widgets, Search and
+   * folders match: clear glass with a light smoke (the dock's own level; clear glass a little less). Surfaces meant to
+   * be nearly solid (sheets, menus, coloured cards, 40% and up) keep their own tint.
    */
   static int overPhoto(int tint,boolean clear){
-    int floor=clear?0x47:Color.alpha(Glint.CARD_TINT),a=Color.alpha(tint);
-    float light=(0.2126f*Color.red(tint)+0.7152f*Color.green(tint)+0.0722f*Color.blue(tint))/255f;
-    if(light>0.5f)return Color.argb(Math.max(floor,a),0x10,0x10,0x14);
-    return a>=floor?tint:(tint&0x00FFFFFF)|(floor<<24);
+    if(Color.alpha(tint)>=0x66)return tint;
+    return clear?0x2E101014:0x3D101014;
   }
 
   /** Makes a view a glass surface and keeps its light current. */

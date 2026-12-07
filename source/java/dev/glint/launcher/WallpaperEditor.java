@@ -279,15 +279,16 @@ final class WallpaperEditor extends Overlay {
     return new Object[]{f,pad,pw/(float)sw,ph/(float)sh};
   }
 
-  /** Natural, Black & White or Dim; {@code glass}: also calmed the way Home's glass calms a photo behind words. */
+  /** Natural, Black & White or Dim; {@code glass}: also as Home's clear glass shows a photo. */
   private static ColorFilter lookFilter(int look,boolean glass){
     ColorMatrix m=new ColorMatrix();
     if(look==1){m.setSaturation(0);ColorMatrix contrast=new ColorMatrix(new float[]{1.08f,0,0,0,-10, 0,1.08f,0,0,-10, 0,0,1.08f,0,-10, 0,0,0,1,0});m.postConcat(contrast);}
     else if(look==2)m.setScale(0.7f,0.7f,0.7f,1f);
     if(glass){
-      ColorMatrix calm=new ColorMatrix();calm.setSaturation(0.8f);
-      calm.postConcat(new ColorMatrix(new float[]{0.24f,0,0,0,27, 0,0.24f,0,0,27, 0,0,0.24f,0,27, 0,0,0,1,0}));
-      m.postConcat(calm);
+      // Home's clear glass over a photo: a little more colour, the darks lifted, the brightest parts softened, a light smoke.
+      ColorMatrix clear=new ColorMatrix();clear.setSaturation(1.2f);
+      clear.postConcat(new ColorMatrix(new float[]{0.62f,0,0,0,28, 0,0.62f,0,0,28, 0,0,0.62f,0,28, 0,0,0,1,0}));
+      m.postConcat(clear);
     }
     return look==0&&!glass?null:new ColorMatrixColorFilter(m);
   }

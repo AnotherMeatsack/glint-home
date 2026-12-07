@@ -47,6 +47,11 @@ final class Glint {
     t.setTextSize(TypedValue.COMPLEX_UNIT_SP,sp);
     t.setFontVariationSettings(axes(sp,weight));
     t.setTextColor(color);
+    // Light words carry a soft shadow, as on iPhone's clear widgets: on clear glass over a bright photo it keeps them
+    // readable without darkening the glass. On dark sheets it can't be seen; dark words never get one.
+    if(Color.alpha(color)>0x80&&(0.2126f*Color.red(color)+0.7152f*Color.green(color)+0.0722f*Color.blue(color))/255f>0.55f)
+      t.setShadowLayer(dp(t.getContext(),2.5f),0,dp(t.getContext(),0.5f),0x6B000000);
+    else t.setShadowLayer(0,0,0,0);
     t.setIncludeFontPadding(false);
     // Tight tracking at display sizes, neutral at text sizes, open for tiny caps.
     t.setLetterSpacing(sp>=28?-0.025f:sp>=18?-0.012f:sp<=11?0.01f:-0.003f);
@@ -79,10 +84,10 @@ final class Glint {
   static int dp(Context c,float v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
 
   /**
-   * A button that sits straight on the wallpaper (the edit bar's): dark smoked glass, the same as Home's glass over a
-   * photo, so its words and glyphs read on any picture. A white fill there would wash out over a bright one.
+   * A button that sits straight on the wallpaper (the edit bar's): smoked glass, so its words and glyphs read on any
+   * picture. A white fill there would wash out over a bright one.
    */
-  static Drawable onWallpaper(Context c,float radiusDp){return new GlassDrawable(c,radiusDp,0x8C141416);}
+  static Drawable onWallpaper(Context c,float radiusDp){return new GlassDrawable(c,radiusDp,0x66141416);}
 
   /** Smoked glass: translucent fill and a rim that catches light from above. */
   static Drawable glass(Context c,float radiusDp,int fill){

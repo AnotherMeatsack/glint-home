@@ -4,9 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.5.1 for Android](downloads/Glint-1.5.1.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.5.2 for Android](downloads/Glint-1.5.2.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
-Version 1.5 fits every screen: tablets, landscape, split screen and foldables show your same arrangement without moving an icon, and a new Layout & motion sheet previews every change live. Search now finds Glint’s own settings, and photos open in an iPhone-style wallpaper editor. Version 1.5.1 makes every glass surface read the same over a photo. Clear glass, weather tinting and the liquid touch effect remain available on Android 13 and later; Android 12 keeps the translucent fallback.
+Version 1.5 fits every screen: tablets, landscape, split screen and foldables show your same arrangement without moving an icon, and a new Layout & motion sheet previews every change live. Search now finds Glint’s own settings, and photos open in an iPhone-style wallpaper editor. Version 1.5.2 brings clear, matching glass over photos and iPhone-style motion when apps open and close. Clear glass, weather tinting and the liquid touch effect remain available on Android 13 and later; Android 12 keeps the translucent fallback.
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 

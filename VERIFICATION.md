@@ -1,5 +1,12 @@
 # Glint verification history
 
+## Version 1.5.2 clear glass and iPhone motion
+
+- **Glass** (Android 13 emulator, bright green photo wallpaper): the widget, Search and dock are clear glass that shows the photo, all matching, with light words readable through their shadow.
+- **Motion:** the opening and the return were matched frame by frame to an iPhone screen recording. The launch regression now expects one landing on return (small, blurred and dimmed at first) that ends full size, sharp and undimmed within half a second; it passes with 297 checks. Emulator recordings confirm the blur on opening and the landing; smoothness at 120 Hz still needs a phone.
+- **Every public check script passes on this build:** glass 20, adaptive 38, Layout & motion 51, navigation 31, Library and layout history, dock icons 34 + 3, dock drag 222, stack resize 25 and launch 297.
+- **Upgrade:** the official 1.5.1 → 1.5.2 upgrade is checked with the release key when the release is signed.
+
 ## Version 1.5.1 glass consistency
 
 On an Android 13 emulator with a bright green photo wallpaper, the dock, Search, the edit bar's buttons and the App Library folders now match the widgets' dark glass. Every public check script was run again on this build and passes: glass 20, adaptive 38, Layout & motion 51, navigation 31, Library and layout history, dock icons 34 + 3, dock drag 222, stack resize 25 and launch 283. The official 1.5 → 1.5.1 upgrade is checked with the release key when the release is signed.
