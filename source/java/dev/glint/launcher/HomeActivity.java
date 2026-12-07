@@ -453,16 +453,16 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     };
     editBar.setGravity(Gravity.CENTER_VERTICAL);editBar.setPadding(Glint.dp(this,25),0,Glint.dp(this,25),0);editBar.setVisibility(View.INVISIBLE);
     TextView add=Glint.text(this,"Widget",14,620,Glint.INK);Drawable plus=Glyphs.make(this,"plus",Glint.INK);plus.setBounds(0,0,gs,gs);add.setCompoundDrawables(plus,null,null,null);add.setCompoundDrawablePadding(Glint.dp(this,5));
-    add.setPadding(Glint.dp(this,14),0,Glint.dp(this,16),0);add.setGravity(Gravity.CENTER);add.setBackground(Glint.glass(this,17,0x2EFFFFFF));add.setContentDescription("Add a widget or apps");add.setOnClickListener(v->widgetGallery());StudioMotion.press(add,0.94f);
+    add.setPadding(Glint.dp(this,14),0,Glint.dp(this,16),0);add.setGravity(Gravity.CENTER);add.setBackground(Glint.onWallpaper(this,17));add.setContentDescription("Add a widget or apps");add.setOnClickListener(v->widgetGallery());StudioMotion.press(add,0.94f);
     editBar.addView(add,new LinearLayout.LayoutParams(-2,Glint.dp(this,36)));editWidget=add;
     // Settings is a gear here, leaving room for Undo and Redo while you rearrange.
     ImageView settings=new ImageView(this);settings.setImageDrawable(Glyphs.make(this,"gear",Glint.INK));settings.setPadding(Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10));
-    settings.setContentDescription("Settings");settings.setTooltipText("Settings");settings.setBackground(Glint.glass(this,18,0x1FFFFFFF));settings.setOnClickListener(v->openSettings());StudioMotion.press(settings);
+    settings.setContentDescription("Settings");settings.setTooltipText("Settings");settings.setBackground(Glint.onWallpaper(this,18));settings.setOnClickListener(v->openSettings());StudioMotion.press(settings);
     LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));stp.leftMargin=Glint.dp(this,8);editBar.addView(settings,stp);
     ImageView wallpaper=new ImageView(this);wallpaper.setImageDrawable(Glyphs.make(this,"photo",Glint.INK));
     wallpaper.setPadding(Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10));
     wallpaper.setContentDescription("Wallpaper");wallpaper.setTooltipText("Wallpaper");
-    wallpaper.setBackground(Glint.glass(this,18,0x1FFFFFFF));wallpaper.setOnClickListener(v->openWallpaper());StudioMotion.press(wallpaper);
+    wallpaper.setBackground(Glint.onWallpaper(this,18));wallpaper.setOnClickListener(v->openWallpaper());StudioMotion.press(wallpaper);
     LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));wp.leftMargin=Glint.dp(this,5);editBar.addView(wallpaper,wp);editWallpaper=wallpaper;
     undoButton=historyButton(false);redoButton=historyButton(true);
     LinearLayout.LayoutParams up=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));up.leftMargin=Glint.dp(this,5);editBar.addView(undoButton,up);
@@ -2708,7 +2708,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   ArrayList<String> pageSignatures(){ArrayList<String> out=new ArrayList<>();for(AppGrid g:grids){StringBuilder b=new StringBuilder();for(AppGrid.Item it:g.items)b.append(it.pkg).append('|');out.add(b.toString());}return out;}
   ImageView historyButton(boolean redo){
     ImageView b=new ImageView(this);b.setImageDrawable(new UndoGlyph(Glint.INK,redo));b.setPadding(Glint.dp(this,11),Glint.dp(this,11),Glint.dp(this,11),Glint.dp(this,11));
-    b.setContentDescription(redo?"Redo":"Undo");b.setTooltipText(redo?"Redo":"Undo");b.setBackground(Glint.glass(this,18,0x1FFFFFFF));StudioMotion.press(b);
+    b.setContentDescription(redo?"Redo":"Undo");b.setTooltipText(redo?"Redo":"Undo");b.setBackground(Glint.onWallpaper(this,18));StudioMotion.press(b);
     b.setOnClickListener(v->{
       if(homeDrag!=null&&homeDrag.active())return;
       ArrayList<String> before=pageSignatures();

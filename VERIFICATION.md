@@ -1,5 +1,9 @@
 # Glint verification history
 
+## Version 1.5.1 glass consistency
+
+On an Android 13 emulator with a bright green photo wallpaper, the dock, Search, the edit bar's buttons and the App Library folders now match the widgets' dark glass. Every public check script was run again on this build and passes: glass 20, adaptive 38, Layout & motion 51, navigation 31, Library and layout history, dock icons 34 + 3, dock drag 222, stack resize 25 and launch 283. The official 1.5 → 1.5.1 upgrade is checked with the release key when the release is signed.
+
 ## Version 1.5 adaptive checks
 
 Everything below ran on Android 13 (API 33) arm64 emulators with a software GPU. Nothing in 1.5 has yet been checked on a physical tablet or foldable, and emulator timings are not phone measurements.

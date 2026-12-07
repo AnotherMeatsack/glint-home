@@ -78,6 +78,12 @@ final class Glint {
   private static float lin(float v){return v<=0.04045f?v/12.92f:(float)Math.pow((v+0.055f)/1.055f,2.4f);}
   static int dp(Context c,float v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
 
+  /**
+   * A button that sits straight on the wallpaper (the edit bar's): dark smoked glass, the same as Home's glass over a
+   * photo, so its words and glyphs read on any picture. A white fill there would wash out over a bright one.
+   */
+  static Drawable onWallpaper(Context c,float radiusDp){return new GlassDrawable(c,radiusDp,0x8C141416);}
+
   /** Smoked glass: translucent fill and a rim that catches light from above. */
   static Drawable glass(Context c,float radiusDp,int fill){
     return new GlassDrawable(c,radiusDp,fill);

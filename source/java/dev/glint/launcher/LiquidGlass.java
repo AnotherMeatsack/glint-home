@@ -364,8 +364,8 @@ final class LiquidGlass {
         g.setFloatUniform("disperse",fine?(clear?0.12f:0.08f)+0.16f*press:0f);
         g.setFloatUniform("prism",(clear?0.05f:0.03f)+0.05f*press);
         g.setFloatUniform("dim",dm);
-        // A photo is calmed behind the glass so words read on any picture; Daylight was drawn to be read on already.
-        g.setFloatUniform("legible",photo?(clear?0.7f:1f):0f);
+        // A photo is calmed behind every glass alike, so words read on any picture; Daylight was drawn to be read on already.
+        g.setFloatUniform("legible",photo?1f:0f);
         float[] sc=screenScale();
         g.setFloatUniform("vscale",sc[0],sc[1]);
         g.setFloatUniform("origin",loc[0]+b.left*sc[0],loc[1]+b.top*sc[1]);
@@ -389,7 +389,8 @@ final class LiquidGlass {
         g.setFloatUniform("face",clear?0.06f:0.125f,clear?1.06f:1.125f,photo?1f:clear?1.1f:1.3f,0.05f);
         g.setFloatUniform("touch",touchX,touchY,press);
         g.setFloatUniform("materialize",materialize);
-        if(tinted!=tint||g!=tintedOn){g.setColorUniform("tint",tint);tinted=tint;tintedOn=g;}   // setColorUniform allocates: only on change
+        int t=photo?overPhoto(tint,clear):tint;
+        if(tinted!=t||g!=tintedOn){g.setColorUniform("tint",t);tinted=t;tintedOn=g;}   // setColorUniform allocates: only on change
         paint.setShader(g);
         shadedScale=1f;   // always full resolution: a half-res pass while tilting read as shimmer on the rim
         int nw=Math.max(1,Math.round(b.width()*shadedScale)),nh=Math.max(1,Math.round(b.height()*shadedScale));
@@ -421,6 +422,18 @@ final class LiquidGlass {
     @Override public void setAlpha(int a){}
     @Override public void setColorFilter(ColorFilter f){}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  }
+
+  /**
+   * Over a photo every glass is one material, whatever tint its surface asked for: at least as smoky as the widgets
+   * (clear glass a little less), and white-tinted glass turns to smoke, since white glass over a bright picture washes
+   * words out. Stronger tints (sheets, coloured cards) are kept.
+   */
+  static int overPhoto(int tint,boolean clear){
+    int floor=clear?0x47:Color.alpha(Glint.CARD_TINT),a=Color.alpha(tint);
+    float light=(0.2126f*Color.red(tint)+0.7152f*Color.green(tint)+0.0722f*Color.blue(tint))/255f;
+    if(light>0.5f)return Color.argb(Math.max(floor,a),0x10,0x10,0x14);
+    return a>=floor?tint:(tint&0x00FFFFFF)|(floor<<24);
   }
 
   /** Makes a view a glass surface and keeps its light current. */

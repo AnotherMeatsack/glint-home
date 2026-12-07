@@ -1,8 +1,8 @@
 {
   "packageName": "dev.glint.launcher",
-  "versionName": "1.5",
-  "versionCode": 43,
-  "url": "https://github.com/AnotherMeatsack/glint-home/releases/download/v1.5/Glint-1.5.apk",
-  "sha256": "11550a1ac9a531d85f3b2bfe9bcec78ae96f05c7bf1435434c51b89d7e4a2e59",
+  "versionName": "1.5.1",
+  "versionCode": 44,
+  "url": "https://github.com/AnotherMeatsack/glint-home/releases/download/v1.5.1/Glint-1.5.1.apk",
+  "sha256": "f40ce2b801b53f49e4c4947120220a9119f73d79d6d18b4de56de42210f5fba6",
   "size": 2368345
 }
