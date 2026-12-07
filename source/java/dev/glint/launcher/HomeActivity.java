@@ -117,12 +117,13 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     linkICloud();
     if(Welcome.needed(this))handler.post(()->{if(resumed&&open.isEmpty()&&!editingHome&&Welcome.needed(this))Welcome.open(this);});
     handler.post(this::reveal);
+    NavigationSetup.resumed(this);
     // Never leave Home hidden: if the unlock signal was missed, show it anyway.
     handler.postDelayed(()->{if(revealPending&&resumed&&!locked())reveal();},900);
   }
   @Override protected void onPause(){
     super.onPause();resumed=false;syncWorkspaceUpdates();endEdgePreview();
-    handler.removeCallbacks(revealInstalls);
+    handler.removeCallbacks(revealInstalls);handler.removeCallbacks(offerSilentNavigation);
     if(homeDrag!=null)homeDrag.clear();
     if(liquid!=null)liquid.cancel();
     if(stackResize!=null&&stackResize.active)stackResize.cancel();
@@ -134,7 +135,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     handler.removeCallbacks(minute);handler.removeCallbacks(islandCycle);weatherLive();
     prefs.edit().putInt("stack_page",stack.page).apply();
   }
-  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){penHover.clear();penEdge.stop();}if(focus)handler.post(this::reveal);}
+  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){penHover.clear();penEdge.stop();}if(focus){handler.post(this::reveal);NavigationSetup.schedule(this);}}
+  final Runnable offerSilentNavigation=()->NavigationSetup.maybeOffer(this);
   @Override protected void onSaveInstanceState(Bundle s){super.onSaveInstanceState(s);s.putInt("stack",stack.page);}
   @Override protected void onDestroy(){
     if(homeHistory!=null)homeHistory.close();
@@ -1239,10 +1241,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     String style=getSharedPreferences("appearance",0).getString("launch_style","scale");String pkg=launchingPkg;launchingPkg=null;
     if(from!=null&&from.isAttachedToWindow()&&StudioMotion.enabled(this)&&!style.equals("none")){
       if(style.equals("clip"))o=ActivityOptions.makeClipRevealAnimation(from,0,0,from.getWidth(),from.getHeight());
-      // Keep the icon origin, but animate the real window. A Home-drawn placeholder followed by
-      // an app fade produces a stop at full size and a second start, especially on cold launches.
-      else o=ActivityOptions.makeScaleUpAnimation(from,0,0,from.getWidth(),from.getHeight());
-    }else o=StudioMotion.enabled(this)&&!style.equals("none")?ActivityOptions.makeBasic():ActivityOptions.makeCustomAnimation(this,0,0);
+      // Animate the ready window over Home, with enough travel to see the motion. No placeholder or delayed dispatch.
+      else o=ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold);
+    }else o=StudioMotion.enabled(this)&&!style.equals("none")?ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold):ActivityOptions.makeCustomAnimation(this,0,0);
     if(Build.VERSION.SDK_INT>=33)o.setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON);
     return o;
   }
@@ -1592,27 +1593,28 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     float lib=0;for(Overlay o:open)if(o instanceof LibraryPanel)lib=Math.max(lib,Math.min(1,o.p));
     stage.setTranslationX(-lib*stage.getWidth());
     if(assistants!=null)assistants.syncUpdates();
-    float f=Math.max(0,Math.min(1,launchFocus*revealFocus*overlay));
+    float f=Math.max(0,Math.min(1,revealFocus*overlay));
     // How dark Home gets is separate from how blurred: iPhone's folders blur it fully but barely darken it.
     float dimmed=1;for(Overlay o:open)dimmed*=1-o.p*o.recede*o.dim;
-    float fd=Math.max(0,Math.min(1,launchFocus*revealFocus*dimmed));
+    float fd=Math.max(0,Math.min(1,revealFocus*dimmed));
     float cover=0,sheet=0,overview=0;boolean hasOverview=false;
     for(Overlay o:open){if(o instanceof PageOverview){hasOverview=true;overview=Math.max(overview,Glint.clamp(o.p,0,1));}else if(o instanceof SearchPanel||o instanceof LibraryPanel||o instanceof Overlay.Folder||o instanceof ControlsPanel)cover=Math.max(cover,o.p);else sheet=Math.max(sheet,o.p);}
     if(!editingHome&&!revealPending){island.setAlpha(Math.max(0,Math.min(Math.min(1-cover*1.6f,1-sheet*0.7f),1-todayT*1.4f)));island.setTranslationY(-Math.max(Math.max(cover*10,sheet*6),todayT*14)*Glint.dp(this,1));}
     boolean rich=StudioMotion.rich(this);
     // Overlays push Home back; launching an app pulls it forward toward the icon (pivot set by zoomAround).
     float fo=Math.max(0,Math.min(1,revealFocus*shrink));
-    float zoom=1+0.16f*Math.max(0,Math.min(1,(1-launchFocus)/0.45f));
+    float zoom=1+0.04f*Math.max(0,Math.min(1,(1-launchFocus)/0.45f));
     float scale=(revealFocus<1?1+0.06f*(1-revealFocus):0.92f+0.08f*fo)*zoom;
     if(launchFocus>=0.999f&&!launched&&(launchSpring==null||!launchSpring.running)&&(stage.getPivotX()!=stage.getWidth()/2f||stage.getPivotY()!=stage.getHeight()/2f)){stage.setPivotX(stage.getWidth()/2f);stage.setPivotY(stage.getHeight()/2f);}
     stage.setScaleX(scale);stage.setScaleY(scale);
     // While Home recedes behind a sheet or zooms for an app, its glass only moves because of that scale: hold it.
     LiquidGlass.pausedUnder=Math.abs(scale-1f)>0.0005f?stage:null;
     gateBadges(launchFocus<0.995f||revealFocus<0.995f||revealPending);
+    // App windows move over a sharp Home. Only launcher overlays and unlock use rack focus.
     // Rack focus: a blurred mirror of Home fades in over the sharp one. The blur itself never changes size, so Android
     // renders it once and reuses it; animating the blur radius instead re-blurs the whole screen every frame.
     float amount=Math.max(0,Math.min(1,(1-f)/0.45f));boolean mirrorOn=rich&&amount>0.004f;   // fully open overlays reach 1: sharp Home stops drawing
-    float base=rich?0.3f+0.7f*fd:Math.max(0.06f,Math.min(1-cover*0.94f,1-sheet*0.55f))*launchFocusAlpha();
+    float base=rich?0.3f+0.7f*fd:Math.max(0.06f,Math.min(1-cover*0.94f,1-sheet*0.55f));
     if(revealFocus>=1||mirrorOn)stage.setAlpha(base*(mirrorOn?1-amount:1)*(1-overview));
     // The overview animates a sharp copy of the page itself; its original must not ghost behind that copy.
     pager.setAlpha(hasOverview&&StudioMotion.enabled(this)?0:1);
@@ -1941,6 +1943,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     settingRow(s,"Home gestures","",()->{s.close();Welcome.open(this);});
     switchRow(s,"Double-tap to lock",ap.getBoolean("double_tap_lock",true),on->ap.edit().putBoolean("double_tap_lock",on).apply(),true);
     settingRow(s,"Touch feedback",Haptics.STYLES[Haptics.style(this)],()->{ap.edit().putInt("touch_feedback",(Haptics.style(this)+1)%3).apply();Haptics.confirm(s);s.close();openSettings();});
+    if(NavigationSetup.state(this)!=NavigationSetup.UNSUPPORTED)settingRow(s,"Navigation gesture feedback",NavigationSetup.summary(this),()->{s.close();handler.postDelayed(()->NavigationSetup.open(this),240);});
     switchRow(s,"Liquid drop under your finger",liquidTouchOn(),on->{ap.edit().putBoolean("liquid_touch",on).apply();if(!on&&liquid!=null)liquid.cancel();},true);
     switchRow(s,"Reduce Motion",ap.getBoolean("reduce_motion",false),on->{ap.edit().putBoolean("reduce_motion",on).commit();wallpaperCommand("dev.glint.launcher.action.PREFS");if(daylight!=null)daylight.setActive(resumed);},true);
     settingRow(s,"Bring Your Home Screen",HomeImport.canUndo(this)?"Imported":"",()->{s.close();handler.postDelayed(this::openImport,260);});
@@ -1959,7 +1962,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     settingRow(s,"Nightstand while charging",dream.contains(getPackageName())?"On":"Set up",()->start(new Intent(Settings.ACTION_DREAM_SETTINGS),null));
     settingRow(s,"Wallpaper",prefs.getBoolean("system_wallpaper",false)?"Phone wallpaper":"Daylight",()->{s.close();openWallpaper();});
     String ls=ap.getString("launch_style","scale");
-    settingRow(s,"App opening",ls.equals("scale")?"Grow from icon":ls.equals("clip")?"Reveal from icon":"Instant",()->{String n=ap.getString("launch_style","scale");n=n.equals("scale")?"clip":n.equals("clip")?"none":"scale";ap.edit().putString("launch_style",n).apply();s.close();openSettings();});
+    settingRow(s,"App opening",ls.equals("scale")?"Graceful grow":ls.equals("clip")?"Reveal from icon":"Instant",()->{String n=ap.getString("launch_style","scale");n=n.equals("scale")?"clip":n.equals("clip")?"none":"scale";ap.edit().putString("launch_style",n).apply();s.close();openSettings();});
     s.section("Glint Edge");
     boolean edgeOn=EdgeService.enabled(this);
     settingRow(s,"Island in every app & edge glow",edgeOn?"On":"Off",()->{try{start(EdgeService.settingsIntent(),null);}catch(Exception e){start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),null);}});

@@ -1,1 +1,8 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/fast_out_slow_in" android:duration="180"><alpha android:fromAlpha="1" android:toAlpha="0"/><scale android:fromXScale="1" android:toXScale="0.98" android:fromYScale="1" android:toYScale="0.98" android:pivotX="50%" android:pivotY="50%"/></set>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A visible departure first; dissolve only the last part of the outgoing window. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale android:fromXScale="1" android:toXScale="0.74" android:fromYScale="1" android:toYScale="0.74"
+        android:pivotX="50%" android:pivotY="70%" android:duration="360" android:interpolator="@interpolator/app_depart"/>
+    <alpha android:fromAlpha="1" android:toAlpha="0" android:startOffset="280" android:duration="80"
+        android:interpolator="@android:interpolator/linear"/>
+</set>

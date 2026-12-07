@@ -1,5 +1,14 @@
 # Glint verification history
 
+## Version 1.4.4 setup and motion checks
+
+Samsung’s navigation-gesture vibration was observed under the system launcher while its switch was enabled. Disabling that specific switch produced the user’s accepted silent return. A normal app process could read the switch on the S25 Ultra. Samsung rejected an unchanged-value write even with temporary Modify system settings access; that diagnostic access was restored afterward. The product therefore guides the owner to Android Settings and verifies the resulting state. It never silently writes this setting or claims a change before reading it back.
+
+Setup checks cover the first-install action, the one-time existing-user offer, dismissing without repetition, an already-silent device, an unknown switch, a different phone brand, phone-wide effect disclosure, and clearing a pending Android-settings review. Home return and animation checks cover opacity, blur, scale, duration and visible movement, external/internal launches, clip reveal, Instant and Reduce Motion.
+
+The public release must retain its existing signer, preserve preferences during an official upgrade from 1.4.2/code 40, and match installed APK bytes. Privacy checks inspect source and nested APK/JAR/ZIP contents. An extracted-kit rebuild must match all unsigned APK payload entries. Public and personal editions remain separate. The private build is checked on the S25 Ultra; subjective timing remains device- and owner-dependent.
+
+
 ## Version 1.4.2 return correction
 
 The old return path failed the new first-resume check because Home was still dimmed. The fix restores launch state before refreshing apps or cards, removes the return focus spring, restores badges immediately, and keeps the underlying screen opaque during Glint activity close transitions. Returning with Home closes launcher overlays immediately. Unlock arrival and ordinary overlay interactions retain their own behavior.
@@ -22,10 +31,10 @@ The original screenshot gallery and gesture video below predate the clear-glass 
 
 ## Release signature
 
-Version 1.4.2 uses the existing public release key and version code 40. Version 1.4.1 used code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
+Version 1.4.4 uses the existing public release key and version code 42. Version 1.4.2 used code 40. Version 1.4.1 used code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
-- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.2.apk`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.4.apk`
 - Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
 
 If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.

@@ -27,13 +27,15 @@ public final class LaunchMotionCheck extends Instrumentation {
   home();ImageView[] icon={null};opened=null;pausedAt=0;returnError=null;long[] dispatched={0};
   main(()->{home.closeAll(false);home.setEditing(false);home.resetLaunch();int size=Glint.dp(home,60);ImageView image=new ImageView(home);image.setImageBitmap(home.icon("com.android.settings",size));home.root.addView(image,new FrameLayout.LayoutParams(size,size));image.setX(home.root.getWidth()*x);image.setY(home.root.getHeight()*y);icon[0]=image;});Thread.sleep(80);
   try{
-   main(()->{dispatched[0]=SystemClock.uptimeMillis();home.launch(pkg,icon[0]);require(home.pendingApp==null,"App is waiting for a separate placeholder animation");require(home.launchCard.getVisibility()!=View.VISIBLE,"A placeholder precedes the real app window");require(icon[0].getAlpha()==1,"Source icon was stranded invisible");});
+   main(()->{dispatched[0]=SystemClock.uptimeMillis();home.launch(pkg,icon[0]);require(home.pendingApp==null,"App is waiting for a separate placeholder animation");require(home.launchCard.getVisibility()!=View.VISIBLE,"A placeholder precedes the real app window");require(icon[0].getAlpha()==1,"Source icon was stranded invisible");require(home.stage.getAlpha()==1,"Home fades underneath the opening window");require(home.mirror.getVisibility()!=View.VISIBLE,"Launch hides Home behind blur");});
    for(int i=0;i<70&&home.resumed;i++)Thread.sleep(50);
    require(!home.resumed&&pausedAt>0,"Target never took over from Home");expectReturn=true;
    if(pkg.startsWith("@")){for(int i=0;i<70&&opened==null;i++)Thread.sleep(50);require(opened!=null,"Glint screen never resumed");require(opened.getIntent().getBooleanExtra("dev.glint.launcher.HOME_LAUNCH",false),"Glint screen can override the icon-origin entrance");main(()->opened.finish());}
    Bundle status=new Bundle();status.putString("launch",pkg+" pause_ms="+(pausedAt-dispatched[0]));sendStatus(1,status);launches++;
   }finally{home();require(returnError==null,"First return frame: "+returnError);main(()->{checkReturnFrame();home.root.removeView(icon[0]);require(home.pendingApp==null&&!home.launched,"Return left a deferred launch");require(Math.abs(home.launchFocus-1)<.01f,"Home did not settle on return");});}
  }
+ android.view.animation.Transformation sample(android.view.animation.Animation a,long time){a.reset();a.initialize(1080,2340,1080,2340);a.setStartTime(0);android.view.animation.Transformation out=new android.view.animation.Transformation();a.getTransformation(time,out);return out;}
+ float scale(android.view.animation.Transformation t){float[] m=new float[9];t.getMatrix().getValues(m);return m[android.graphics.Matrix.MSCALE_X];}
  public void onStart(){Bundle out=new Bundle();SharedPreferences appearance=null;boolean hadReduce=false,reduce=false,hadStyle=false;String style=null;
   try{
    if(!"ranchu".equals(Build.HARDWARE)&&!"goldfish".equals(Build.HARDWARE)&&!Build.MODEL.contains("sdk"))throw new IllegalStateException("Disposable emulator required");
@@ -49,7 +51,15 @@ public final class LaunchMotionCheck extends Instrumentation {
     require(home.open.isEmpty(),"Returning with Home waits for the Library to fade out");checkReturnFrame();
     android.view.animation.Animation close=android.view.animation.AnimationUtils.loadAnimation(home,R.anim.app_return);
     close.initialize(home.root.getWidth(),home.root.getHeight(),home.root.getWidth(),home.root.getHeight());close.setStartTime(0);
-    for(long time:new long[]{0,60,120,180}){android.view.animation.Transformation frame=new android.view.animation.Transformation();close.getTransformation(time,frame);require(frame.getAlpha()==1,"The closing screen fades Home underneath it");}
+    for(long time:new long[]{0,90,180,270,360}){android.view.animation.Transformation frame=new android.view.animation.Transformation();close.getTransformation(time,frame);require(frame.getAlpha()==1,"The closing screen fades Home underneath it");}
+   });
+   main(()->{
+    android.view.animation.Animation entering=android.view.animation.AnimationUtils.loadAnimation(home,R.anim.app_open),departing=android.view.animation.AnimationUtils.loadAnimation(home,R.anim.app_close);
+    entering.initialize(1080,2340,1080,2340);departing.initialize(1080,2340,1080,2340);
+    require(entering.computeDurationHint()>=400,"Opening motion is too brief to see");require(departing.computeDurationHint()>=340,"Closing motion is too brief to see");
+    android.view.animation.Transformation start=sample(entering,0),middle=sample(entering,100),end=sample(entering,420);
+    require(scale(start)<.8f&&start.getAlpha()==1,"Opening is only a faint fade");require(scale(middle)>scale(start)&&scale(middle)<.99f,"Opening jumps straight to full screen");require(Math.abs(scale(end)-1)<.001f,"Opening never settles");
+    middle=sample(departing,180);require(scale(middle)<.95f&&middle.getAlpha()==1,"Closing fades before visible movement");require(sample(departing,360).getAlpha()<.01f,"Outgoing window did not clear");
    });
    out.putString("result","passed");out.putInt("checks",checks);out.putInt("launches",launches);
   }catch(Throwable t){out.putString("error",android.util.Log.getStackTraceString(t));}

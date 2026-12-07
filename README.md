@@ -4,9 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.4.2 for Android](downloads/Glint-1.4.2.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.4.4 for Android](downloads/Glint-1.4.4.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
-Version 1.4.2 removes the extra fade, blur and zoom when returning from an app. Home is clear on its first return frame. The 1.4.1 update added clear glass with a sharp center and refracting edges, weather-tinted cards, and a liquid drop that follows touch or S Pen hover on Android 13 and later. Android 12 keeps the translucent fallback.
+Version 1.4.4 adds visible app-window motion and Samsung silent-navigation setup. App windows grow over 420 ms and shrink away over 360 ms; Home is already clear underneath. Clear glass, weather tinting and the liquid touch effect remain available on Android 13 and later. Android 12 keeps the translucent fallback.
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 
@@ -63,6 +63,12 @@ Hold any dock icon and choose **Change Dock App** or **Edit Dock**. **Settings �
 
 Hold an empty spot on Home and open **Settings → Layout & recovery**. Undo or redo recent arrangements, or save a Home backup in Files. Restoring a backup shows a confirmation and keeps your previous arrangement in Undo. Backups include pages, folders, dock and app labels; widget connections, custom icon images, accounts and app data are separate. **Touch feedback** in Settings offers Off, Subtle (the default) and Standard, and honors Android’s touch-feedback setting.
 
+## Silent navigation on Samsung
+
+First-time setup includes a **Set up silent navigation** action. Existing Samsung users with navigation vibration enabled see a one-time card after updating. It opens **System vibration**, where you turn **Navigation gestures** off. This affects Home, Back and Recents gesture vibration across the phone.
+
+Samsung protects this switch, so Glint cannot silently change it. Glint checks the setting when you return. Phones already set to silent skip the update card. You can revisit it in **Glint Settings → Navigation gesture feedback**. Choosing **Keep current feedback** dismisses the offer without repeating it. Other brands keep their Android navigation behavior.
+
 ## Updates
 
 Open **Glint Settings → Glint updates** to check GitHub Releases, download a verified update, and open Android’s update installer. Android may first ask you to allow Glint to install updates. Your existing layout and app data stay in place. There are no update popups while you use Home.
@@ -80,6 +86,8 @@ For a gesture problem, include the phone model, Android version, system font siz
 For geometry, motion and isolated layout-recovery regression checks, run `bash source/tests/check-library.sh emulator-5554` after building. Substitute your disposable emulator’s serial. The test compares the rendered folder silhouette against a scaled app icon and exercises a slow, reversible entrance. If you have an earlier private-preview APK of the public edition, Android may prompt you to choose your Home app again after upgrading. Re-enable any optional Glint services you used in that preview.
 
 For the clear-glass shader, touch cancellation, public defaults and synthetic wallpaper check, run `bash source/tests/check-glass.sh emulator-5554` after building. This check changes only the disposable emulator’s wallpaper and saves Home and Library screenshots in the test app’s external files.
+
+Run `bash source/tests/check-navigation.sh emulator-5554` for welcome, one-time upgrade guidance, dismissal and already-silent checks on a disposable emulator.
 
 The editable [Blender scene and demo sources](showcase/README.md) are included.
 

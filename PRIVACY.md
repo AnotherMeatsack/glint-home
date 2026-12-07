@@ -26,3 +26,7 @@ When the primary weather provider is unavailable, U.S. forecasts can fall back t
 ## Wallpaper and glass
 
 Choosing a photo through Glint uses Android’s document picker, sets that image as the Home wallpaper, and stores a cropped copy in the app’s private files so the glass can refract it. Glint does not upload this copy. Changing the wallpaper outside Glint invalidates the stored copy for rendering. On Android versions that restrict access to an existing wallpaper, Glint can offer optional All-files access in Android Settings; choosing the photo through Glint works without granting it. Home and app search do not require this access. The stored wallpaper copy is excluded from Android cloud backup and device transfer. Touch and S Pen positions used by the glass animation stay in memory and are not sent to a service.
+
+## Navigation feedback setup
+
+On Samsung phones, Glint reads the Navigation gestures vibration switch to show its current state. Setup opens Android’s System vibration page; Glint does not write this protected setting or request extra system-settings access for it. Android applies the choice across the phone. The one-time offer and pending review are stored on the device, excluded from cloud backup and device transfer, and are not sent to a service.

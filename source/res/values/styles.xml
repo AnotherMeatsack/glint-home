@@ -2,10 +2,47 @@
  <style name="StudioTheme" parent="android:style/Theme.Material.NoActionBar">
   <!-- Home already draws the app-opening card; a second branded preview interrupts it. -->
   <item name="android:windowDisablePreview">true</item>
+  <item name="android:windowAnimationStyle">@style/GlintAppWindowAnimations</item>
   <item name="android:fontFamily">@font/inter</item><item name="android:colorAccent">#FFC27A</item><item name="android:windowBackground">#151A2B</item><item name="android:alertDialogTheme">@style/StudioDialog</item>
  </style>
- <style name="LauncherTheme" parent="StudioTheme"><item name="android:windowDisablePreview">false</item><item name="android:windowShowWallpaper">true</item><item name="android:windowBackground">@android:color/transparent</item><item name="android:colorBackgroundCacheHint">@null</item><item name="android:windowNoTitle">true</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item><item name="android:windowLightStatusBar">false</item></style>
+ <style name="LauncherTheme" parent="StudioTheme"><item name="android:windowAnimationStyle">@style/GlintHomeWindowAnimations</item><item name="android:windowDisablePreview">false</item><item name="android:windowShowWallpaper">true</item><item name="android:windowBackground">@android:color/transparent</item><item name="android:colorBackgroundCacheHint">@null</item><item name="android:windowNoTitle">true</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item><item name="android:windowLightStatusBar">false</item></style>
  <style name="StudioDialog" parent="android:style/Theme.Material.Dialog.Alert">
   <item name="android:fontFamily">@font/inter</item><item name="android:colorAccent">#FFC27A</item><item name="android:windowBackground">@drawable/dialog_bg</item><item name="android:colorBackgroundFloating">#24283A</item><item name="android:textColorPrimary">#F6F4FF</item><item name="android:textColorSecondary">#B2AEC8</item><item name="android:windowMinWidthMajor">92%</item><item name="android:windowMinWidthMinor">92%</item>
+ </style>
+ <style name="GlintAppWindowAnimations" parent="@android:style/Animation.Activity">
+  <item name="android:activityOpenEnterAnimation">@anim/app_open</item>
+  <item name="android:activityOpenExitAnimation">@anim/app_hold</item>
+  <item name="android:activityCloseEnterAnimation">@anim/app_return</item>
+  <item name="android:activityCloseExitAnimation">@anim/app_close</item>
+  <item name="android:taskOpenEnterAnimation">@anim/app_open</item>
+  <item name="android:taskOpenExitAnimation">@anim/app_hold</item>
+  <item name="android:taskToFrontEnterAnimation">@anim/app_open</item>
+  <item name="android:taskToFrontExitAnimation">@anim/app_hold</item>
+  <item name="android:taskCloseEnterAnimation">@anim/app_return</item>
+  <item name="android:taskCloseExitAnimation">@anim/app_close</item>
+  <item name="android:taskToBackEnterAnimation">@anim/app_return</item>
+  <item name="android:taskToBackExitAnimation">@anim/app_close</item>
+  <item name="android:wallpaperOpenEnterAnimation">@anim/app_return</item>
+  <item name="android:wallpaperOpenExitAnimation">@anim/app_close</item>
+  <item name="android:wallpaperCloseEnterAnimation">@anim/app_open</item>
+  <item name="android:wallpaperCloseExitAnimation">@anim/home_hold</item>
+ </style>
+ <style name="GlintHomeWindowAnimations" parent="@android:style/Animation.Activity">
+  <item name="android:activityOpenEnterAnimation">@anim/app_return</item>
+  <item name="android:activityOpenExitAnimation">@anim/app_close</item>
+  <item name="android:activityCloseEnterAnimation">@anim/app_return</item>
+  <item name="android:activityCloseExitAnimation">@anim/home_hold</item>
+  <item name="android:taskOpenEnterAnimation">@anim/app_return</item>
+  <item name="android:taskOpenExitAnimation">@anim/app_close</item>
+  <item name="android:taskToFrontEnterAnimation">@anim/app_return</item>
+  <item name="android:taskToFrontExitAnimation">@anim/app_close</item>
+  <item name="android:taskCloseEnterAnimation">@anim/app_return</item>
+  <item name="android:taskCloseExitAnimation">@anim/app_close</item>
+  <item name="android:taskToBackEnterAnimation">@anim/app_return</item>
+  <item name="android:taskToBackExitAnimation">@anim/app_close</item>
+  <item name="android:wallpaperOpenEnterAnimation">@anim/app_return</item>
+  <item name="android:wallpaperOpenExitAnimation">@anim/app_close</item>
+  <item name="android:wallpaperCloseEnterAnimation">@anim/app_open</item>
+  <item name="android:wallpaperCloseExitAnimation">@anim/home_hold</item>
  </style>
 </resources>

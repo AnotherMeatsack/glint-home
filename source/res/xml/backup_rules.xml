@@ -1,6 +1,7 @@
 <full-backup-content>
   <exclude domain="sharedpref" path="assistant_secrets.xml"/>
     <exclude domain="sharedpref" path="glint_updates.xml"/>
+    <exclude domain="sharedpref" path="navigation_setup.xml"/>
   <exclude domain="sharedpref" path="assistant.xml"/>
   <exclude domain="sharedpref" path="icloud_calendar.xml"/>
   <exclude domain="sharedpref" path="mirror.xml"/>

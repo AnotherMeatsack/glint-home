@@ -1,21 +1,21 @@
-# Glint 1.4.2 — Immediate return to Home
+# Glint 1.4.4 — Graceful motion and silent navigation setup
 
-Home is clear and fully visible as soon as you return from an app. The previous version started a separate blur, dimming and zoom animation after the app window was already closing, which made Home look delayed.
+App windows now grow over 420 ms and shrink away over 360 ms, with Home clear and opaque underneath. Closing keeps the outgoing window visible through most of its movement and dissolves only its final 80 ms. The extra delayed Home fade remains removed.
 
-- Restores Home before app-list and widget refreshes run.
-- Removes the return focus spring and delayed notification-badge fade.
-- Keeps Home opaque beneath Glint’s own closing screens.
-- Closes Search and Library immediately when returning with Home, while keeping their animations when you are already on Home.
-- Preserves clear glass, weather tinting, the liquid touch effect, layout, dock, icon packs and the app-opening transition.
+## Silent navigation on Samsung
+
+- First-time setup includes **Set up silent navigation**.
+- Existing Samsung users with navigation vibration on get a one-time card after updating.
+- **Open System vibration** takes you to Android Settings, where you turn **Navigation gestures** off. Glint checks the result when you return.
+- Phones already set to silent skip the card. **Keep current feedback** dismisses it without another automatic offer.
+- Revisit the control in **Glint Settings → Navigation gesture feedback**.
+
+Samsung protects this phone-wide setting, so an app update cannot silently switch it off. Home, Back and Recents gesture vibration share the switch; other touch feedback has separate controls.
 
 ## Upgrade
 
-Install **Glint-1.4.2.apk** over the official public edition. The public package and signing key are unchanged; version code 40 follows 1.4.1/code 39. Layout and saved data stay in place. Android may ask you to choose Glint as Home again.
+Install **Glint-1.4.4.apk** over the official public edition. Version code 42 follows 1.4.2/code 40. The package and public signing key are unchanged, and layout and saved app data remain in place. Android may ask you to choose Glint as Home again. The personal edition retains its separate package, signer and private update feed.
 
-The personal edition has its own package, signer and private update feed. The public APK does not replace it.
+## Requirements and verification
 
-## Verification
-
-The launch regression checks Home’s state directly inside the resume callback, before waiting for animations. It checks opacity, scale, blur visibility, badge gating and focus-spring state. See [verification](VERIFICATION.md) for release checks and device limits.
-
-Android 12 or later. Refracting glass uses Android 13+; Android 12 retains its translucent fallback. Physical return timing and feel still need in-hand review.
+Android 12 or later. Refracting glass and the liquid touch effect require Android 13+. Native task and gesture animations can also be controlled by the phone manufacturer. See [verification](VERIFICATION.md) for first-return-frame, animation, setup and upgrade checks. The older screenshot gallery and demo video predate the latest window motion.
