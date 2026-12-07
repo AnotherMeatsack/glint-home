@@ -22,3 +22,7 @@ Opening Settings → Glint updates checks a small update manifest on GitHub Rele
 
 
 When the primary weather provider is unavailable, U.S. forecasts can fall back to the National Weather Service. That request contains the same coordinates rounded to about 10 km. City-search results and forecasts are cached; city-search requests are canceled when superseded. The fallback displays only the hourly/daily forecast information it supplies.
+
+## Wallpaper and glass
+
+Choosing a photo through Glint uses Android’s document picker, sets that image as the Home wallpaper, and stores a cropped copy in the app’s private files so the glass can refract it. Glint does not upload this copy. Changing the wallpaper outside Glint invalidates the stored copy for rendering. On Android versions that restrict access to an existing wallpaper, Glint can offer optional All-files access in Android Settings; choosing the photo through Glint works without granting it. Home and app search do not require this access. The stored wallpaper copy is excluded from Android cloud backup and device transfer. Touch and S Pen positions used by the glass animation stay in memory and are not sent to a service.

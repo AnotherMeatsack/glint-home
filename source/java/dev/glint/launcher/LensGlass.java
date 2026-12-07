@@ -20,15 +20,19 @@ class LensGlass extends FrameLayout {
     +"float sdr(float2 p,float2 b,float r){float2 q=abs(p)-b+r;return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}"
     +"half4 main(float2 p){float2 hs=size*0.5;float2 c=origin+hs;float2 d=p-c;float sd=sdr(d,hs,radius);"
     +"if(sd>0.0)return content.eval(p);"
-    +"float t=clamp(-sd/rim,0.0,1.0);float e=(1.0-t)*(1.0-t);"                       // smooth edge weight, 1 at the rim
+    +"float t=clamp(-sd/rim,0.0,1.0);float x=1.0-t;float e=1.0-sqrt(max(0.0,1.0-x*x));"            // circular shoulder: steepest at the rim
     +"float2 inner=max(hs-radius,float2(0.0));float2 q=d-clamp(d,-inner,inner);float2 n;"
     +"if(length(q)>0.001)n=q/length(q);else n=(abs(d.x)/max(hs.x,1.0)>abs(d.y)/max(hs.y,1.0))?float2(sign(d.x),0.0):float2(0.0,sign(d.y));"
     +"float2 off=n*e*bend;"                                                                       // pull from outside the rim
-    +"float2 mid=(c-p)*0.04*(1.0-e);"                                                             // a hint of lens in the middle
-    +"half4 r=content.eval(p+off*1.07+mid);half4 g=content.eval(p+off+mid);half4 b=content.eval(p+off*0.93+mid);"
-    +"float glow=e*e*0.07;half a=max(max(r.a,g.a),b.a);"+"return half4(half3(r.r,g.g,b.b)+half3(glow),max(a,glow));}";
+    +"float2 mid=(c-p)*0.035*(1.0-e);"                                                            // a hint of magnifying lens in the middle
+    +"half4 g=content.eval(p+off+mid);half3 col=g.rgb;half a=g.a;"
+    +"if(e>0.004){half4 r=content.eval(p+off*0.88+mid);half4 b=content.eval(p+off*1.12+mid);col=half3(r.r,g.g,b.b);a=max(max(r.a,g.a),b.a);}"   // red bends least, blue most
+    +"float w=max(1.0,rim*0.08);float3 dd=(float3(-sd)-float3(0.7,1.5,2.3)*w)/w;float3 band=exp(-dd*dd);"
+    +"float3 hue=band-float3(dot(band,float3(0.3333)));float lit=0.35+0.65*clamp(-n.y,0.0,1.0);"      // brighter along the top edge
+    +"half3 prism=half3((hue*1.5+band*0.3)*0.06*lit);"
+    +"float glow=e*e*0.08;"+"return half4(col+half3(glow)+prism,max(a,glow));}";
 
-  View source;float radiusPx;int tint;boolean dark=true;float blurDp=16,bendDp=6,rimDp=22;   // enough blur that shapes behind read as soft light, not boxes
+  View source;float radiusPx;int tint;boolean dark=true;float blurDp=3,bendDp=8,rimDp=22;   // enough blur that shapes behind read as soft light, not boxes
   final RenderNode node=new RenderNode("lens-glass");Object shader;boolean shaderFailed;
   final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),edge=new Paint(Paint.ANTI_ALIAS_FLAG),spec=new Paint(Paint.ANTI_ALIAS_FLAG);
   final Path shape=new Path();final RectF box=new RectF();final int[] me=new int[2],them=new int[2];int lastW,lastH;
@@ -44,7 +48,11 @@ class LensGlass extends FrameLayout {
    * Follows the content behind frame by frame: before each frame, if it has scrolled, flung, rubber-banded or moved
    * since the glass last drew, the glass redraws with it. Still content costs nothing.
    */
-  final android.view.ViewTreeObserver.OnPreDrawListener follow=()->{if(source!=null&&isShown()&&signature()!=lastSig)invalidate();return true;};
+  int lastProbeSig;private RenderEffect fxCached;private int fxKey;
+  final android.view.ViewTreeObserver.OnPreDrawListener follow=()->{
+    if(source==null||!isShown())return true;
+    // A fling advances after this point in the frame, so "still changing" counts too, not only "differs from drawn".
+    int s=signature();if(s!=lastSig||s!=lastProbeSig)invalidate();lastProbeSig=s;return true;};
   @Override protected void onAttachedToWindow(){super.onAttachedToWindow();getViewTreeObserver().addOnPreDrawListener(follow);}
   @Override protected void onDetachedFromWindow(){getViewTreeObserver().removeOnPreDrawListener(follow);super.onDetachedFromWindow();}
   void setSource(View v){source=v;invalidate();}
@@ -79,6 +87,9 @@ class LensGlass extends FrameLayout {
     getLocationInWindow(me);source.getLocationInWindow(them);
     node.setPosition(0,0,w+2*m,h+2*m);RecordingCanvas rc=node.beginRecording(w+2*m,h+2*m);
     try{rc.translate(m+them[0]-me[0]-source.getScrollX(),m+them[1]-me[1]-source.getScrollY());source.draw(rc);}catch(Throwable ignored){}finally{node.endRecording();}
+    // The blur and lens only depend on the size and settings; a scroll just re-records the content under them.
+    int key=java.util.Objects.hash(w,h,m,blurDp,bendDp,rimDp,r(h),shaderFailed);
+    if(fxCached!=null&&key==fxKey){node.setRenderEffect(fxCached);c.save();c.translate(-m,-m);c.drawRenderNode(node);c.restore();return true;}
     float b=blurDp*d;RenderEffect blur=b>0.5f?RenderEffect.createBlurEffect(b,b,Shader.TileMode.CLAMP):null;
     RenderEffect fx=blur;
     if(Build.VERSION.SDK_INT>=33&&!shaderFailed){
@@ -89,7 +100,7 @@ class LensGlass extends FrameLayout {
         RenderEffect lens=RenderEffect.createRuntimeShaderEffect(s,"content");fx=blur==null?lens:RenderEffect.createChainEffect(lens,blur);
       }catch(Throwable t){shaderFailed=true;}
     }
-    node.setRenderEffect(fx);
+    node.setRenderEffect(fx);fxCached=fx;fxKey=key;
     c.save();c.translate(-m,-m);c.drawRenderNode(node);c.restore();
     return true;
   }

@@ -18,6 +18,10 @@ import java.util.TimeZone;
  *   180° apart, lit by a light that moves with the phone's tilt.
  * - Press: the glass lights from within, with a glow centred under the finger (it also swells, via the view's spring).
  * - Up to four shapes in one surface, smooth-unioned, so neighbouring glass bridges and splits like liquid.
+ * - Dispersion: on the shoulder red, green and blue bend by different amounts, so edges behind the glass split into
+ *   colour; a thin spectral fringe follows the lit rim.
+ * - Over a photo wallpaper the glass bends the photo itself (see {@link GlassWallpaper}), frosted in the body and
+ *   clear at the rim.
  *
  * Home's background is the Daylight light (a live wallpaper in its own process, or a view in this window). Glass can't
  * capture the wallpaper, so it evaluates the same Daylight shader at each refracted point: the light behind the glass
@@ -30,8 +34,12 @@ final class LiquidGlass {
   private LiquidGlass(){}
 
   static final String AGSL=
-      "uniform shader backdrop;\n"
-    + "uniform float2 origin;\n"          // this drawable's top-left, in Daylight (window) px
+      "uniform shader backdrop;\n"        // sharp: Daylight itself, or the wallpaper photo at half size
+    + "uniform shader frost;\n"           // the same backdrop, heavily blurred (photo only)
+    + "uniform float frostMix;\n"         // 0 = no frost layer (Daylight is already soft)
+    + "uniform float disperse;\n"         // chromatic spread: blue bends this much more than green, red this much less
+    + "uniform float prism;\n"            // strength of the spectral fringe along the lit rim
+    + "uniform float2 origin;\n"          // this drawable's top-left, in window px
     + "uniform float4 rects[4];\n"        // member l,t,r,b in local px
     + "uniform float radii[4];\n"
     + "uniform float count;\n"
@@ -44,6 +52,8 @@ final class LiquidGlass {
     + "uniform float4 face;\n"            // black lift, white point, saturation, rim lift
     + "uniform float3 touch;\n"           // x, y (local px), press 0..1
     + "uniform float materialize;\n"      // 0..1: glass appears by ramping its lensing and light, not its alpha
+    + "uniform float2 vscale;\n"           // the view's on-screen scale (cards grow in, glass swells under the finger)
+    + "uniform float dim;\n"              // 0..1: a scrim between the wallpaper and this glass (widget wall, App Library)
     + "layout(color) uniform half4 tint;\n"
     + "float3 sdg(float2 p, float4 rc, float r){\n"
     + "  float2 h = 0.5 * (rc.zw - rc.xy);\n"
@@ -72,6 +82,12 @@ final class LiquidGlass {
     + "  }\n"
     + "  return f;\n"
     + "}\n"
+      // What the glass sees at a window point: the sharp backdrop, frosted by the blurred copy toward the middle.
+    + "float3 look(float2 q, float sharpness){\n"
+    + "  float3 c = float3(backdrop.eval(q).rgb);\n"
+    + "  if (frostMix > 0.0) c = mix(c, float3(frost.eval(q).rgb), frostMix * (1.0 - sharpness));\n"
+    + "  return c;\n"
+    + "}\n"
     + "half4 main(float2 p){\n"
     + "  float3 f = field(p);\n"
     + "  float cover = clamp(0.5 - f.x, 0.0, 1.0);\n"
@@ -81,21 +97,48 @@ final class LiquidGlass {
     + "  float2 n = gl > 0.0001 ? f.yz / gl : float2(0.0);\n"
     + "  float t = clamp(depth / max(bevel, 0.001), 0.0, 1.0);\n"
     + "  float x = 1.0 - t;\n"
+      // A circular shoulder: flat in the middle, steepest at the very edge, as a thick slab's rounded rim.
     + "  float rim = 1.0 - sqrt(max(0.0, 1.0 - x * x));\n"
-    + "  float2 disp = -n * (lens * materialize * rim * smoothstep(0.15, 0.6, gl));\n"
-    + "  float3 c = float3(backdrop.eval(origin + p + disp).rgb);\n"
-      // iOS 27 dark face: lift the darks, keep whites near 1, saturate a little.
+    + "  float m = materialize;\n"
+    + "  float2 disp = -n * (lens * m * rim * smoothstep(0.15, 0.6, gl)) * vscale;\n"
+      // Local px to window px, including any scale on the view, so scaled glass samples exactly what's behind it.
+    + "  float2 q = origin + p * vscale;\n"
+      // The rim is clearer than the body: light there is bent in from outside rather than diffused.
+    + "  float sharp = smoothstep(0.0, 0.85, rim);\n"
+    + "  float3 c = look(q + disp, sharp);\n"
+      // Dispersion: on the shoulder each wavelength bends by a different amount, so edges behind split into
+      // red outside, blue inside. Only the rim pays for the extra samples; the flat middle has nothing to split.
+    + "  if (disperse > 0.0 && rim > 0.004) {\n"
+    + "    float k = disperse * m;\n"
+    + "    float2 dr = disp * (1.0 - k);\n"
+    + "    float2 db = disp * (1.0 + k);\n"
+    + "    c.r = look(q + dr, sharp).r;\n"
+    + "    c.b = look(q + db, sharp).b;\n"
+    + "  }\n"
+    + "  c *= 1.0 - dim;\n"
+      // iOS 27 face: lift the darks, keep whites near 1, saturate a little.
     + "  float y = dot(c, float3(0.2126, 0.7152, 0.0722));\n"
     + "  c = mix(float3(y), c, face.z);\n"
     + "  c = face.x + c * (face.y - face.x);\n"
+      // Legibility without frost: very bright backdrops roll off a little so white words on clear glass still read.
+    + "  c *= 1.0 - 0.18 * smoothstep(0.5, 1.4, dot(c, float3(0.2126, 0.7152, 0.0722)));\n"   // gentle: highlights keep their detail
     + "  c = mix(c, float3(tint.rgb), float(tint.a));\n"
     + "  float edge = 1.0 - smoothstep(0.0, max(1.5, bevel * 0.14), depth);\n"
     + "  float facing = dot(n, light);\n"
+      // Two highlights 180 degrees apart: the key light, and its weaker reflection out of the far side of the slab.
     + "  float s = pow(max(facing, 0.0), 3.0) + 0.55 * pow(max(-facing, 0.0), 3.0);\n"
-    + "  float m = materialize;\n"
     + "  c *= 1.0 - edgeDark * m * edge * (1.0 - s);\n"
     + "  c += spec * m * edge * s;\n"
-    + "  c += face.w * m * rim;\n"
+      // Fresnel: grazing light off the shoulder brightens the rim a little all the way round.
+    + "  c += face.w * m * rim * (0.6 + 0.4 * s);\n"
+      // Prism: the highlight's light split into a thin spectrum just inside the edge, red outermost.
+    + "  if (prism > 0.0) {\n"
+    + "    float w = max(1.1, bevel * 0.075);\n"
+    + "    float3 d3 = (float3(depth) - float3(0.7, 1.5, 2.3) * w) / w;\n"
+    + "    float3 band = exp(-d3 * d3);\n"
+    + "    float3 hue = band - float3(dot(band, float3(0.3333)));\n"
+    + "    c += prism * m * (0.25 + 0.75 * s) * (hue * 1.6 + band * 0.35);\n"
+    + "  }\n"
     + "  if (touch.z > 0.0) {\n"
     + "    float R = max(min(rects[0].z - rects[0].x, rects[0].w - rects[0].y) * 1.5, 1.0);\n"
     + "    float g = 1.0 - smoothstep(0.0, R, distance(p, touch.xy));\n"
@@ -119,15 +162,34 @@ final class LiquidGlass {
   static final java.util.Set<Surface> SURFACES=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
   /** The light changed (tilt, reveal, time of day): every glass re-shades once. */
   static void invalidateAll(){invalidateAll(false);}
-  /** {@code moving}: the light is in motion (tilt), so re-shade at half resolution now and sharply once it settles. */
-  static void invalidateAll(boolean moving){
-    lowRes=moving;
-    for(Surface s:new java.util.ArrayList<>(SURFACES))if(s!=null)s.changed();
-    SETTLE.removeCallbacks(SHARPEN);if(moving)SETTLE.postDelayed(SHARPEN,200);
+  /** {@code moving}: the light is in motion (tilt). Glass re-shades at full resolution every frame either way. */
+  private static boolean fast;
+  /**
+   * While the light moves (tilt, reveal) every visible glass re-shades each frame: each one asks for 120 Hz itself,
+   * because a frame-rate vote only counts on the views that actually redraw.
+   */
+  static void fast(boolean on){
+    if(on==fast)return;fast=on;
+    if(Build.VERSION.SDK_INT<35)return;
+    for(Surface s:new java.util.ArrayList<>(SURFACES))if(s!=null)try{s.host.setRequestedFrameRate(on?120f:View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);}catch(Throwable ignored){}
   }
-  static boolean lowRes;
-  static final android.os.Handler SETTLE=new android.os.Handler(android.os.Looper.getMainLooper());
-  static final Runnable SHARPEN=()->invalidateAll(false);
+  static void invalidateAll(boolean moving){
+    // Off-screen glass (wall cards and Library folders scrolled away) just remembers to re-shade when it shows up.
+    for(Surface s:new java.util.ArrayList<>(SURFACES)){
+      if(s==null)continue;
+      if(!s.host.isShown()||!s.host.getGlobalVisibleRect(TMP)){s.dirty=true;continue;}
+      s.changed();
+    }
+  }
+  private static final Rect TMP=new Rect();
+  /**
+   * Set (to Home's stage) while Home recedes or zooms: glass inside it moves only because of that scale, so it isn't
+   * chased frame by frame. Glass elsewhere (App Library, sheets) keeps following.
+   */
+  static View pausedUnder;
+  /** Home's stage and the scrim lying under its glass (the widget wall's darkening), for glass without its own dimmer. */
+  static View stage;static java.util.function.DoubleSupplier stageDim;
+  static boolean under(View v,View ancestor){for(android.view.ViewParent p=v.getParent();p instanceof View;p=p.getParent())if(p==ancestor)return true;return false;}
   static int reshades;   // for the frame-time benchmark: how often glass actually re-ran its shader
 
   // ---------------- A glass surface ----------------
@@ -145,14 +207,52 @@ final class LiquidGlass {
     float press,touchX,touchY,materialize=1f;ValueAnimator anim;
     final int[] loc=new int[2],drawnAt={Integer.MIN_VALUE,0};final Paint paint=new Paint();
     // The shaded glass is kept as a GPU layer: an idle Home, or something else animating, only reuses it.
-    private final RenderNode node=new RenderNode("liquid-glass");private boolean dirty=true;
+    private final RenderNode node=new RenderNode("liquid-glass");boolean dirty=true;
     void changed(){dirty=true;invalidateSelf();}
     float shadedScale=1f;
+    /** The scrim between the wallpaper and this glass, 0..1 (null: none). Read every frame. */
+    java.util.function.DoubleSupplier dimmer;float drawnDim=-1f;
+    private final int[] probe=new int[2],lastProbe={Integer.MIN_VALUE,0};private final Rect seen=new Rect();private android.view.ViewTreeObserver watched;
+
+    /**
+     * Glass that moves must re-bend what's behind it every frame. Pages, the Smart Stack, the widget wall and the App
+     * Library move glass with translation and scrolling, which never re-records the view, so without this the
+     * refraction was frozen in place while you dragged. Before each frame, if this glass has moved on screen (or its
+     * scrim changed) and it's visible, it re-shades.
+     */
+    private final android.view.ViewTreeObserver.OnPreDrawListener follow=this::followFrame;
+    private boolean followFrame(){
+      if(host.getBackground()!=this){unwatch();return true;}
+      if(!available()||GlassWallpaper.blind()||!host.isShown())return true;
+      host.getLocationInWindow(probe);float dm=dim();
+      // A fling advances its scroll after this point in the frame, so "still moving" also counts as moved.
+      boolean moving=probe[0]!=lastProbe[0]||probe[1]!=lastProbe[1];lastProbe[0]=probe[0];lastProbe[1]=probe[1];
+      if(pausedUnder!=null&&!dirty&&under(host,pausedUnder))return true;
+      if((dirty||moving||probe[0]!=drawnAt[0]||probe[1]!=drawnAt[1]||Math.abs(dm-drawnDim)>0.004f)&&host.getGlobalVisibleRect(seen))invalidateSelf();
+      return true;
+    }
+    private void watch(View v){unwatch();watched=v.getViewTreeObserver();watched.addOnPreDrawListener(follow);}
+    private void unwatch(){if(watched!=null&&watched.isAlive())watched.removeOnPreDrawListener(follow);watched=null;}
+    /** The host's scale on screen: its own times every ancestor's (no rotation in Glint's glass). */
+    float[] screenScale(){
+      float sx=host.getScaleX(),sy=host.getScaleY();
+      for(android.view.ViewParent p=host.getParent();p instanceof View;p=p.getParent()){sx*=((View)p).getScaleX();sy*=((View)p).getScaleY();}
+      return new float[]{sx,sy};
+    }
+    float dim(){
+      if(dimmer!=null)return Glint.clamp((float)dimmer.getAsDouble(),0,1);
+      return stageDim!=null&&stage!=null&&under(host,stage)?Glint.clamp((float)stageDim.getAsDouble(),0,1):0f;
+    }
 
     Surface(View host,float radiusDp,Style style,int tint){
       this.host=host;this.radiusDp=radiusDp;this.style=style;this.tint=tint;
       fallback=new Glint.GlassDrawable(host.getContext(),radiusDp,style==Style.CLEAR?0x24FFFFFF:0x1FFFFFFF);
       SURFACES.add(this);node.setUseCompositingLayer(true,null);
+      host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+        @Override public void onViewAttachedToWindow(View v){if(v.getBackground()==Surface.this)watch(v);}
+        @Override public void onViewDetachedFromWindow(View v){unwatch();}
+      });
+      if(host.isAttachedToWindow())watch(host);
     }
 
     /** Adds (or moves) one of up to three extra shapes, in this drawable's local px; it merges with the main shape. */
@@ -163,35 +263,52 @@ final class LiquidGlass {
 
     @Override public void draw(Canvas c){
       Rect b=getBounds();if(b.isEmpty())return;
-      if(!available()||!(c instanceof RecordingCanvas)){fallback.setBounds(b);fallback.draw(c);return;}
-      host.getLocationInWindow(loc);
-      if(dirty||loc[0]!=drawnAt[0]||loc[1]!=drawnAt[1]||!node.hasDisplayList()){
-        if(!shade(b))return;
-        drawnAt[0]=loc[0];drawnAt[1]=loc[1];dirty=false;
+      if(!available()||GlassWallpaper.blind()||!(c instanceof RecordingCanvas)){fallback.setBounds(b);fallback.draw(c);return;}
+      host.getLocationInWindow(loc);float dm=dim();
+      if(dirty||loc[0]!=drawnAt[0]||loc[1]!=drawnAt[1]||Math.abs(dm-drawnDim)>0.004f||!node.hasDisplayList()){
+        if(!shade(b,dm))return;
+        drawnAt[0]=loc[0];drawnAt[1]=loc[1];drawnDim=dm;dirty=false;
       }
       int save=c.save();c.translate(b.left,b.top);if(shadedScale!=1f)c.scale(1f/shadedScale,1f/shadedScale);((RecordingCanvas)c).drawRenderNode(node);c.restoreToCount(save);
     }
 
     /** Re-runs the glass shader into the cached layer. */
-    private boolean shade(Rect b){
+    private boolean shade(Rect b,float dm){
       try{
         reshades++;
         float d=host.getResources().getDisplayMetrics().density;
         if(program==null){program=new RuntimeShader(AGSL);daylight=new RuntimeShader(DaylightRenderer.SHADER);}
         Backdrop bd=BACKDROP;
-        DaylightRenderer.configure(daylight,bd.w,bd.h,bd.light,bd.tiltX,bd.tiltY,bd.reveal,(System.currentTimeMillis()%86_400_000L)/60_000f);
         RuntimeShader g=program;
-        g.setInputShader("backdrop",daylight);
-        g.setFloatUniform("origin",loc[0]+b.left,loc[1]+b.top);
+        boolean clear=style==Style.CLEAR,photo=GlassWallpaper.ready();
+        if(photo){
+          // A photo: bend the real picture, frosted through its blurred copy.
+          g.setInputShader("backdrop",GlassWallpaper.full(bd.w,bd.h));g.setInputShader("frost",GlassWallpaper.full(bd.w,bd.h));
+          // Clear glass, not frosted: the photo shows through sharp, bent at the rim; only the tint calms it behind words.
+          g.setFloatUniform("frostMix",0f);
+        }else{
+          DaylightRenderer.configure(daylight,bd.w,bd.h,bd.light,bd.tiltX,bd.tiltY,bd.reveal,(System.currentTimeMillis()%86_400_000L)/60_000f);
+          g.setInputShader("backdrop",daylight);g.setInputShader("frost",daylight);g.setFloatUniform("frostMix",0f);
+        }
+        // Calm at rest so words on the glass stay crisp; the drama lives in the drop under the finger (LiquidTouch).
+        // Under the finger it comes alive: the rim bends further and splits colour more, then settles back.
+        g.setFloatUniform("disperse",(clear?0.12f:0.08f)+0.16f*press);
+        g.setFloatUniform("prism",(clear?0.05f:0.03f)+0.05f*press);
+        g.setFloatUniform("dim",dm);
+        float[] sc=screenScale();
+        g.setFloatUniform("vscale",sc[0],sc[1]);
+        g.setFloatUniform("origin",loc[0]+b.left*sc[0],loc[1]+b.top*sc[1]);
         float r=Math.min(radiusDp*d,Math.min(b.width(),b.height())/2f);
         rects[0]=0;rects[1]=0;rects[2]=b.width();rects[3]=b.height();radii[0]=r;
         g.setFloatUniform("rects",rects);g.setFloatUniform("radii",radii);
         g.setFloatUniform("count",1+extra);
         g.setFloatUniform("merge",16*d);
-        boolean clear=style==Style.CLEAR;
         float bevel=Math.min(r,(clear?18:22)*d);
         g.setFloatUniform("bevel",bevel);
-        g.setFloatUniform("lens",clear?bevel*1.3f:bevel);
+        // Larger glass folds more light in at the rim (Apple's lens reaches past its rim depth); thin pills stay gentle
+        // because their whole height is rim and carries words.
+        boolean thin=Math.min(b.width(),b.height())<40*d;
+        g.setFloatUniform("lens",bevel*(thin?0.9f:1.45f)*(1f+0.8f*press));
         // The key light comes from above and slides with the tilt, so highlights travel round the rim as you move.
         float lx=-0.35f+Glint.clamp(bd.tiltX,-1,1)*0.55f,ly=-1f+Math.abs(Glint.clamp(bd.tiltY,-1,1))*0.25f;float len=(float)Math.hypot(lx,ly);
         g.setFloatUniform("light",lx/len,ly/len);
@@ -202,7 +319,7 @@ final class LiquidGlass {
         g.setFloatUniform("materialize",materialize);
         g.setColorUniform("tint",tint);
         paint.setShader(g);
-        shadedScale=lowRes&&press==0?0.5f:1f;
+        shadedScale=1f;   // always full resolution: a half-res pass while tilting read as shimmer on the rim
         int nw=Math.max(1,Math.round(b.width()*shadedScale)),nh=Math.max(1,Math.round(b.height()*shadedScale));
         node.setPosition(0,0,nw,nh);
         RecordingCanvas rc=node.beginRecording();
@@ -235,6 +352,10 @@ final class LiquidGlass {
   }
 
   /** Makes a view a glass surface and keeps its light current. */
+  /** As {@link #apply(View,float,Style,int)}, with the plain frost shown when glass can't bend anything set to {@code fallbackColor}. */
+  static Surface apply(View v,float radiusDp,Style style,int tint,int fallbackColor){
+    Surface s=apply(v,radiusDp,style,tint);s.fallback.fill.setColor(fallbackColor);return s;
+  }
   static Surface apply(View v,float radiusDp,Style style,int tint){
     Surface s=new Surface(v,radiusDp,style,tint);v.setBackground(s);
     return s;

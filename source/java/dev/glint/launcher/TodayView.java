@@ -74,9 +74,9 @@ final class TodayView extends FrameLayout {
 
     configureWidgetPage();
     // Cards scrolling up fade away beneath the status bar instead of running under its icons, like iPhone's Today View.
-    View topFade=new View(h);topFade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xF0000000,0xB0000000,0x00000000}));
-    topFade.setAlpha(0);addView(topFade,new FrameLayout.LayoutParams(-1,dp(52)));
-    scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{kick();topFade.setAlpha(Math.min(1,y/(float)dp(24)));});
+    topFade=new View(h);topFade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xF0000000,0xB0000000,0x00000000}));
+    topFade.setAlpha(0);topFade.setLayoutParams(new FrameLayout.LayoutParams(-1,dp(52)));   // Home places it on the stage, above the wall
+    scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{kick();scrollFade=Math.min(1,y/(float)dp(24));placeTopFade();});
     setOnApplyWindowInsetsListener((v,in)->{
       Insets s=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
       column.setPadding(side+s.left,s.top+dp(10),side+s.right,s.bottom+dp(110));
@@ -261,12 +261,19 @@ final class TodayView extends FrameLayout {
   /** The icon style changed: every widget that shows app icons draws them again now, not at its next refresh. */
   void iconsChanged(){suggestions.computed=0;suggestions.hour=-1;screenTime.computed=0;screenTime.data=null;update();}
 
+  View topFade;float scrollFade;
+  /**
+   * The status-bar fade belongs to the screen, not the sliding page: it stays where it is and fades with the reveal, so
+   * no hard edge travels across the middle while you swipe between Home and the wall (as the Library's does).
+   */
+  void placeTopFade(){if(topFade!=null)topFade.setAlpha(scrollFade*reveal);}
+
   /** 0 = off-screen, 1 = fully shown; called every frame of a page drag. */
   void setReveal(float p){
     p=p<0?0:p>1?1:p;
     if(p==reveal&&revealApplied)return;
     if(reveal==0&&p>0)suggestions.prepareVisit();
-    reveal=p;revealApplied=true;
+    reveal=p;revealApplied=true;placeTopFade();
     for(int i=0,n=revealViews.size();i<n;i++){
       View card=revealViews.get(i);
       PageReveal.card(card,i,card==suggestions.card&&!suggestions.playEntrance?1:p,motion);
@@ -352,7 +359,13 @@ final class TodayView extends FrameLayout {
   final class Card extends FrameLayout {
     final int kind,fixed;boolean enlarged,compact;
     Card(int kind){this(kind,0);}
-    Card(int kind,int fixedDp){super(h);this.kind=kind;this.fixed=dp(fixedDp);setBackground(Glint.glass(h,26,Glint.CARD_TINT));}
+    Card(int kind,int fixedDp){
+      super(h);this.kind=kind;this.fixed=dp(fixedDp);
+      // Liquid Glass, so the wall's cards bend the wallpaper as they scroll and slide in; dimmed by the same scrim
+      // that darkens the wall behind them, so the glass never shows a brighter wallpaper than its surroundings.
+      LiquidGlass.Surface g=LiquidGlass.apply(this,26,LiquidGlass.Style.REGULAR,Glint.CARD_TINT,Glint.CARD_TINT);
+      g.dimmer=()->{View sc=h.todayScrim;return sc==null||sc.getVisibility()!=View.VISIBLE?0:sc.getAlpha()*(0x8C/255f);};
+    }
     @Override protected void onMeasure(int ws,int hs){
       int w=MeasureSpec.getSize(ws);
       if(compact||kind==SMALL)hs=MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY);
@@ -876,9 +889,10 @@ final class TodayView extends FrameLayout {
   final class WeatherCard extends Live {
     final WeatherFace face;WeatherFeed.Now n;
     WeatherCard(){
-      Card c=new Card(MEDIUM);card=c;c.setBackground(null);
+      Card c=new Card(MEDIUM);card=c;
       face=new WeatherFace();c.addView(face,new FrameLayout.LayoutParams(-1,-1));
-      c.setClipToOutline(true);c.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setPath(Squircle.path(new RectF(0,0,v.getWidth(),v.getHeight()),dp(26)));}});
+      if(c.getBackground() instanceof LiquidGlass.Surface)face.glass((LiquidGlass.Surface)c.getBackground(),0x80);   // the wall's scrim already darkens it
+      c.setClipToOutline(true);c.setOutlineProvider(ViewOutlineProvider.BACKGROUND);   // clip to the glass itself, so its rim isn't cut at the corners
       c.setOnClickListener(v->h.launch("@weather",v));
       StudioMotion.press(c,0.97f);
     }
@@ -901,7 +915,15 @@ final class TodayView extends FrameLayout {
     final Paint place=ink(15,640,0xFFFFFFFF),temp=ink(40,500,0xFFFFFFFF),cond=ink(13.5f,600,0xFFFFFFFF),hl=ink(13,560,0xE6FFFFFF),hour=ink(11.5f,600,0xD9FFFFFF),htemp=ink(13,620,0xFFFFFFFF);
     final Paint glyph=stroke(1.7f,0xFFFFFFFF),glyphFill=fill(0xFFFFFFFF),sunFill=fill(0xFFFFD35C);
     final Path tmp=new Path();
-    int top,bottom;boolean day=true;float cloud,rain,snow,storm,fog;String tempText="",condText="",hlText="",placeText="";
+    int top,bottom;boolean day=true;float cloud,rain,snow,storm,fog;
+    /** The glass this face sits on: tinted by the weather but still clear, so the wallpaper bends through it. */
+    LiquidGlass.Surface glass;int tintAlpha=0x99;
+    void glass(LiquidGlass.Surface g,int alpha){
+      glass=g;tintAlpha=alpha;
+      // White words on clear glass: a soft shadow keeps them readable over bright weather and bright wallpaper.
+      for(Paint p:new Paint[]{place,temp,cond,hl,hour,htemp})p.setShadowLayer(dpf(3),0,dpf(0.5f),0x4D000000);
+      colours();
+    }String tempText="",condText="",hlText="",placeText="";
     final String[] hourLabel=new String[6],hourTemp=new String[6];final int[] hourCode=new int[6];int hours;
     WeatherFace(){super(h);place.setTextAlign(Paint.Align.LEFT);hour.setTextAlign(Paint.Align.CENTER);htemp.setTextAlign(Paint.Align.CENTER);cond.setTextAlign(Paint.Align.RIGHT);hl.setTextAlign(Paint.Align.RIGHT);}
     void bind(WeatherFeed.Now w){
@@ -923,6 +945,12 @@ final class TodayView extends FrameLayout {
       else if(cloud>0.6f){a=day?0xFF5C6E84:0xFF161E2B;b=day?0xFF8C9CAE:0xFF2D3748;}
       else{a=day?0xFF2A73E8:0xFF081430;b=day?0xFF6AAFFC:0xFF1C2C57;}
       if(getHeight()>0)sky.setShader(new LinearGradient(0,0,0,getHeight(),a,b,Shader.TileMode.CLAMP));
+      if(glass!=null){
+        // The weather's own colour, at a little over half strength: it reads as the sky, and the warp still shows.
+        int mid=ClockUi.mix(a,b,0.5f);
+        glass.tint=(mid&0xFFFFFF)|(tintAlpha<<24);glass.fallback.fill.setColor((mid&0xFFFFFF)|0xD9000000);glass.changed();
+        sky.setAlpha(0x18);   // just a hint of the sky's top-to-bottom shading over the glass
+      }
       glow.setShader(new RadialGradient(0,0,dpf(70),new int[]{day?0x99FFE39A:0x55C9D6FF,0x00FFE39A},null,Shader.TileMode.CLAMP));
       cloudP.setShader(new RadialGradient(0,0,100,new int[]{day?0xFFFFFFFF:0xFFB8C4D8,day?0x99FFFFFF:0x80B8C4D8,0x00FFFFFF},new float[]{0,0.45f,1},Shader.TileMode.CLAMP));
     }

@@ -4,7 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.3.1 for Android](downloads/Glint-1.3.1.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.4.1 for Android](downloads/Glint-1.4.1.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+
+Version 1.4.1 adds clear glass with a sharp center and refracting edges, weather-tinted cards, and a liquid drop that follows touch or S Pen hover on Android 13 and later. Android 12 keeps the translucent fallback.
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 
@@ -51,7 +53,7 @@ The optional Mac companion is outside this Android download.
 
 ## Keep your arrangement
 
-To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Choose a new wallpaper in Android, use the current phone wallpaper, or switch back to Glint Daylight.
+To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Choose a photo through Glint to let the glass refract that wallpaper, use the current phone wallpaper, or switch back to Glint Daylight. A selected photo is stored on the phone for rendering. When Android prevents reading an existing wallpaper, glass uses its translucent fallback; choosing the photo through Glint avoids needing broad file access. Other live wallpapers use the fallback.
 
 Swipe across icons to turn Home pages, including while editing. To move an icon, hold still on its artwork until it lifts, then drag it between Home and the dock or sideways to reorder the dock. Neighbors make room as you drag. An empty dock accepts apps; a full dock keeps your layout unchanged. Moves are recorded in Settings → Layout & recovery without pop-up bars or drag coaching.
 
@@ -76,6 +78,8 @@ On macOS, run `shasum -a 256 -c SHA256SUMS` from the extracted kit. On Linux use
 For a gesture problem, include the phone model, Android version, system font size, refresh rate, and the exact movement that failed. A short recording of a test layout helps. Check recordings for notifications or other private content before sharing them.
 
 For geometry, motion and isolated layout-recovery regression checks, run `bash source/tests/check-library.sh emulator-5554` after building. Substitute your disposable emulator’s serial. The test compares the rendered folder silhouette against a scaled app icon and exercises a slow, reversible entrance. If you have an earlier private-preview APK of the public edition, Android may prompt you to choose your Home app again after upgrading. Re-enable any optional Glint services you used in that preview.
+
+For the clear-glass shader, touch cancellation, public defaults and synthetic wallpaper check, run `bash source/tests/check-glass.sh emulator-5554` after building. This check changes only the disposable emulator’s wallpaper and saves Home and Library screenshots in the test app’s external files.
 
 The editable [Blender scene and demo sources](showcase/README.md) are included.
 

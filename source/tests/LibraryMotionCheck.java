@@ -38,7 +38,9 @@ public final class LibraryMotionCheck extends Instrumentation {
     for(View cell:panel.cells){
       LibraryPanel.FolderTile tile=(LibraryPanel.FolderTile)((LinearLayout)cell).getChildAt(0);
       View icon=tile.big[0];
-      Glint.GlassDrawable glass=(Glint.GlassDrawable)tile.getBackground();
+      LiquidGlass.Surface surface=(LiquidGlass.Surface)tile.getBackground();
+      Glint.GlassDrawable glass=surface.fallback;
+      near(surface.radiusDp*context.getResources().getDisplayMetrics().density,tile.cornerRadius(),"glass folder radius");
       glass.setBounds(0,0,tile.getWidth(),tile.getHeight());
       android.graphics.Path template=Squircle.icon(icon.getWidth());
       android.graphics.Matrix enlarge=new android.graphics.Matrix();

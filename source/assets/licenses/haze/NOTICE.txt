@@ -1,0 +1,5 @@
+Haze
+Copyright 2025 Christopher Banes and the Haze contributors
+https://github.com/chrisbanes/haze
+
+Glint adapts the glass shader structure and modifies its rendering for launcher surfaces.

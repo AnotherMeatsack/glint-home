@@ -1,11 +1,24 @@
 # Glint verification history
 
+## Version 1.4.1 release checks
+
+The public export uses `dev.glint.launcher`, version 1.4.1/code 39, with personal defaults disabled. Source, documentation, APK/JAR entries and the release archive are scanned for owner identifiers, local paths, private network endpoints, credentials and key material. Only allowlisted Android files, public documentation and existing emulator showcase media are exported. The Mac companion, private Git history, physical-phone captures, signing keys and private updater configuration are excluded.
+
+On fresh Android 12 and Android 13 disposable emulators, launch regression checks passed 84 assertions across 12 launches and returns per device. Library geometry/motion and isolated layout recovery passed. Dock/icon checks, 222 drag assertions and 25 widget-resize assertions passed on both versions. The Library test now reads the fallback geometry from its glass surface; the launch test waits for the return spring to settle instead of assuming a fixed delay. Gesture checks use asynchronous UI Automation input so Android 13 wallpaper windows and rendering waits do not retarget or stretch the injected gesture.
+
+The glass check verifies the public edition and update feed, API-level fallback, actual shader drawing, scaled sampling, touch effect activation/cancellation, and photo selection through the wallpaper pipeline. Android 13 Home and Library screenshots use a synthetic abstract wallpaper on the emulator. These checks do not establish physical S Pen feel, sustained 120 Hz frame pacing or battery life.
+
+The official 1.3.1/code 38 to 1.4.1/code 39 upgrade is checked on Android 12 and Android 13 with saved app preferences. The installed APK must match the signed release artifact. A separate build from the extracted kit is compared entry by entry with the release APK, excluding signing metadata.
+
+The original screenshot gallery and gesture video below predate the clear-glass update. They continue to document gestures rather than the latest glass appearance.
+
+
 ## Release signature
 
-Version 1.3.1 uses the existing public release key and version code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
+Version 1.4.1 uses the existing public release key and version code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
-- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.3.1.apk`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.1.apk`
 - Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
 
 If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.

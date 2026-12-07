@@ -14,7 +14,7 @@ public final class LaunchMotionCheck extends Instrumentation {
  public void callActivityOnPause(Activity a){if(a instanceof HomeActivity)pausedAt=SystemClock.uptimeMillis();super.callActivityOnPause(a);}
  void require(boolean b,String why){checks++;if(!b)throw new AssertionError(why);}
  void main(Runnable run){AtomicReference<Throwable> error=new AtomicReference<>();runOnMainSync(()->{try{run.run();}catch(Throwable t){error.set(t);}});if(error.get()!=null)throw new RuntimeException(error.get());}
- void home()throws Exception{getTargetContext().startActivity(new Intent(getTargetContext(),HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));for(int i=0;i<70;i++){if(home!=null&&home.resumed&&home.hasWindowFocus()){Thread.sleep(400);return;}Thread.sleep(100);}throw new AssertionError("Home did not regain focus");}
+ void home()throws Exception{getTargetContext().startActivity(new Intent(getTargetContext(),HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));for(int i=0;i<70;i++){if(home!=null&&home.resumed&&home.hasWindowFocus()){boolean[] settled={false};main(()->settled[0]=Math.abs(home.launchFocus-1)<.01f);if(settled[0]){Thread.sleep(100);return;}}Thread.sleep(100);}throw new AssertionError("Home did not regain focus");}
  void launch(String pkg,float x,float y)throws Exception{
   home();ImageView[] icon={null};opened=null;pausedAt=0;long[] dispatched={0};
   main(()->{home.closeAll(false);home.setEditing(false);home.resetLaunch();int size=Glint.dp(home,60);ImageView image=new ImageView(home);image.setImageBitmap(home.icon("com.android.settings",size));home.root.addView(image,new FrameLayout.LayoutParams(size,size));image.setX(home.root.getWidth()*x);image.setY(home.root.getHeight()*y);icon[0]=image;});Thread.sleep(80);

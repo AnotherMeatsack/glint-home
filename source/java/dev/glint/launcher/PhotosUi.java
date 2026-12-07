@@ -266,7 +266,7 @@ final class PhotosUi {
       +"float sdr(float2 p,float2 b,float r){float2 q=abs(p)-b+r;return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}"
       +"half4 main(float2 p){float2 d=p-center;float sd=sdr(d,halfSize,radius);if(sd>0.0)return content.eval(p);"
       +"float t=clamp(-sd/(radius*0.8),0.0,1.0);float e=(1.0-t)*(1.0-t);float mag=1.0+0.14*k;"
-      +"float s=mix(1.0/mag,1.0+0.3*k,e);float ca=0.03*k*e;"
+      +"float s=mix(1.0/mag,1.0+0.3*k,e);float ca=0.055*k*e;"
       +"half4 r=content.eval(center+d*(s+ca));half4 g=content.eval(center+d*s);half4 b=content.eval(center+d*(s-ca));"
       +"return half4(r.r,g.g,b.b,max(max(r.a,g.a),b.a));}";
     final RenderNode lensNode=new RenderNode("tab-lens");Object lensShader;boolean lensFailed;

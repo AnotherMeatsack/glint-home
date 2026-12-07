@@ -57,7 +57,8 @@ final class LibraryPanel extends Overlay {
     column=new FrameLayout(c);addView(column,new LayoutParams(-1,-1));
     // The search capsule is the title, as on iPhone.
     head=new LinearLayout(c);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(gutter,0,gutter,0);
-    capsuleGlass=new LensGlass(c,null,-1,0x38000000);LiquidGlass.apply(capsuleGlass,24,LiquidGlass.Style.CLEAR,0x24101014);   // radius = half the 48dp height, matching the lens layer
+    capsuleGlass=new LensGlass(c,null,-1,0x38000000);LiquidGlass.apply(capsuleGlass,24,LiquidGlass.Style.CLEAR,0x24101014).dimmer=this::scrim;   // radius = half the 48dp height, matching the lens layer
+    capsuleGlass.blurDp=1.5f;   // clear glass: the folders scrolling under the bar stay recognisable as they bend through its rim
     LinearLayout capsule=new LinearLayout(c);capsule.setGravity(Gravity.CENTER_VERTICAL);capsule.setPadding(Glint.dp(c,13),0,Glint.dp(c,10),0);capsuleGlass.addView(capsule,new FrameLayout.LayoutParams(-1,-1));
     capsuleGlass.setOnClickListener(v->setListMode(true));StudioMotion.press(capsuleGlass,0.97f);
     ImageView glass=new ImageView(c);glass.setImageDrawable(Glyphs.make(c,"search",Glint.INK2));capsule.addView(glass,new LinearLayout.LayoutParams(Glint.dp(c,18),Glint.dp(c,18)));
@@ -69,7 +70,7 @@ final class LibraryPanel extends Overlay {
     capsule.addView(field,new LinearLayout.LayoutParams(0,-2,1));
     head.addView(capsuleGlass,new LinearLayout.LayoutParams(0,Glint.dp(c,48),1));
     done=new ImageView(c);done.setImageDrawable(Glyphs.make(c,"close",Glint.INK));done.setPadding(Glint.dp(c,13),Glint.dp(c,13),Glint.dp(c,13),Glint.dp(c,13));done.setContentDescription("Close Library");done.setOnClickListener(v->close());
-    doneGlass=new LensGlass(c,null,-1,0x38000000);LiquidGlass.apply(doneGlass,24,LiquidGlass.Style.CLEAR,0x24101014);doneGlass.addView(done,new FrameLayout.LayoutParams(-1,-1));StudioMotion.press(doneGlass,0.9f);
+    doneGlass=new LensGlass(c,null,-1,0x38000000);LiquidGlass.apply(doneGlass,24,LiquidGlass.Style.CLEAR,0x24101014).dimmer=this::scrim;doneGlass.addView(done,new FrameLayout.LayoutParams(-1,-1));StudioMotion.press(doneGlass,0.9f);
     LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(Glint.dp(c,48),Glint.dp(c,48));dp.leftMargin=Glint.dp(c,10);head.addView(doneGlass,dp);
     cancel=Glint.text(c,"Cancel",16,520,Glint.INK);cancel.setPadding(Glint.dp(c,14),Glint.dp(c,12),Glint.dp(c,2),Glint.dp(c,12));cancel.setOnClickListener(v->setListMode(false));StudioMotion.press(cancel);cancel.setVisibility(GONE);
     head.addView(cancel);
@@ -107,7 +108,8 @@ final class LibraryPanel extends Overlay {
       edgeFade.getLayoutParams().height=under+Glint.dp(c,10);edgeFade.setLayoutParams(edgeFade.getLayoutParams());
       list.setPadding(list.getPaddingLeft(),under,list.getPaddingRight(),bottom);shelf.setPadding(shelf.getPaddingLeft(),under,shelf.getPaddingRight(),bottom);
       ((FrameLayout.LayoutParams)scrubber.getLayoutParams()).topMargin=under;return in;});
-    // Keep the Daylight header glass without refracting scrolling app colors into its rim.
+    // The search bar is real glass over the shelf: folders scrolling under it bend and split colour through its rim.
+    capsuleGlass.setSource(shelfScroll);doneGlass.blurDp=1.5f;doneGlass.setSource(shelfScroll);
     fill("");
     // Categories and install dates are looked up off the main thread now, so they're likely ready when the folders build.
     if(!AppCategories.fresh(host.apps()))AppCategories.refresh(c,host.apps(),this::regroup);
@@ -148,16 +150,19 @@ final class LibraryPanel extends Overlay {
   void refreshPins(){adapter.notifyDataSetChanged();}
 
   /** Search mode shows the alphabetical list; folders otherwise. */
+  /** How dark the Library's own scrim is right now (0..1): the glass on it dims to match. */
+  double scrim(){android.graphics.drawable.Drawable b=getBackground();return b instanceof ColorDrawable?((ColorDrawable)b).getAlpha()/255.0:0;}
+
   void setListMode(boolean on){
     if(on==listMode){if(on)focusField();return;}
     listMode=on;
     if(on){
       if(expanded!=null)expanded.dismissNow();
-      fade(listHost,1);fade(shelfScroll,0);doneGlass.setVisibility(GONE);cancel.setVisibility(VISIBLE);
+      fade(listHost,1);fade(shelfScroll,0);doneGlass.setVisibility(GONE);cancel.setVisibility(VISIBLE);capsuleGlass.setSource(list);
       field.setFocusable(true);field.setFocusableInTouchMode(true);focusField();
     }else{
       field.setText("");hideKeyboard();field.clearFocus();field.setFocusable(false);field.setFocusableInTouchMode(false);
-      fade(shelfScroll,1);fade(listHost,0);cancel.setVisibility(GONE);doneGlass.setVisibility(VISIBLE);
+      fade(shelfScroll,1);fade(listHost,0);cancel.setVisibility(GONE);doneGlass.setVisibility(VISIBLE);capsuleGlass.setSource(shelfScroll);
       list.setSelection(0);
     }
   }
@@ -326,7 +331,9 @@ final class LibraryPanel extends Overlay {
     // Like iPhone's App Library: a page that slides in 1:1 with the finger (Home slides out the other way), and
     // rubber-bands if you keep pulling past it.
     float k=Math.max(0,Math.min(1,v));
-    setBackgroundColor(Color.argb(Math.round(190*k),0,0,0));edgeFade.setAlpha(k);
+    // Lighter when the glass can bend the wallpaper (so the bending reads); as dark as before when it can't.
+    int top=(!LiquidGlass.available()||GlassWallpaper.blind())?190:150;
+    setBackgroundColor(Color.argb(Math.round(top*k),0,0,0));edgeFade.setAlpha(k);
     column.setTranslationX(v>=1?-(v-1)*getWidth():(1-k)*getWidth());column.setAlpha(expanded==null?1:1-Glint.clamp(expanded.m,0,1));
     if(expanded!=null){expanded.setTranslationX(column.getTranslationX());}
   }
@@ -369,9 +376,15 @@ final class LibraryPanel extends Overlay {
       setContentDescription(f.name);setOnClickListener(v->expand(this));
     }
     float cornerRadius(){return Squircle.iconRadius(getWidth());}
+    /** Shows or hides the icons on the tile, leaving its glass. */
+    void contents(boolean on){for(int i=0;i<getChildCount();i++)getChildAt(i).setVisibility(on?VISIBLE:INVISIBLE);}
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
       super.onSizeChanged(w,h,oldW,oldH);
-      if(w>0)setBackground(Glint.glass(getContext(),cornerRadius()/getResources().getDisplayMetrics().density,0x1FFFFFFF));
+      if(w<=0)return;
+      float r=cornerRadius()/getResources().getDisplayMetrics().density;
+      // Liquid Glass: the folders bend the wallpaper behind them as the Library slides in and scrolls.
+      if(getBackground() instanceof LiquidGlass.Surface){LiquidGlass.Surface g=(LiquidGlass.Surface)getBackground();g.radiusDp=r;g.changed();}
+      else{LiquidGlass.Surface g=LiquidGlass.apply(this,r,LiquidGlass.Style.REGULAR,0x1FFFFFFF);g.dimmer=LibraryPanel.this::scrim;}
     }
     int cellSize(int w){return Math.min(iconPx,Math.round(w*0.36f));}
     int margin(int w){return (w-2*cellSize(w))/3;}
@@ -478,7 +491,7 @@ final class LibraryPanel extends Overlay {
       measureFlight();
       if(!laidOut){
         laidOut=true;
-        tile.setVisibility(INVISIBLE);   // the morph draws the tile from here on
+        tile.contents(false);   // the morph flies the icons from here on; the tile's glass fades with the shelf
         morph();
         spring.tune(Spring.EXPRESSIVE).to(1,this::settled);
       }else morph();
@@ -515,7 +528,7 @@ final class LibraryPanel extends Overlay {
       cur.set(from.left+(to.left-from.left)*k,from.top+(to.top-from.top)*k,from.right+(to.right-from.right)*k,from.bottom+(to.bottom-from.bottom)*k);
       if(cur.width()<1||cur.height()<1)cur.set(from);
       Squircle.path(path,cur,tile.cornerRadius()+(endRadius-tile.cornerRadius())*a);
-      fill.setAlpha(Math.round(0x1F+(0x30-0x1F)*a));
+      fill.setAlpha(Math.round(0x30*a));rim.setAlpha(Math.round(0x33*a));   // grows in over the tile's own glass
       title.setAlpha(Glint.clamp((m-0.4f)/0.6f,0,1));title.setTranslationY((1-a)*Glint.dp(getContext(),14));
       scroll.setAlpha(flying?Glint.clamp((m-0.55f)/0.45f,0,1):1);
       invalidate();
@@ -562,7 +575,7 @@ final class LibraryPanel extends Overlay {
       spring.tune(Spring.EXPRESSIVE).to(1,this::settled);
     }
     void finish(){
-      tile.setVisibility(VISIBLE);
+      tile.setVisibility(VISIBLE);tile.contents(true);
       ViewGroup parent=(ViewGroup)getParent();if(parent!=null)parent.removeView(this);
       if(expanded==this){
         expanded=null;

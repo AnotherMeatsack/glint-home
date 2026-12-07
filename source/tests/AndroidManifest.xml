@@ -8,4 +8,5 @@
  <instrumentation android:name="dev.glint.launcher.DockDragCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.DockIconCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.LaunchMotionCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.GlassReleaseCheck" android:targetPackage="dev.glint.launcher"/>
 </manifest>

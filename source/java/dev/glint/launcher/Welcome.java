@@ -26,6 +26,7 @@ final class Welcome {
     Overlay.Sheet s=new Overlay.Sheet(h,"Welcome to Glint");
     paragraph(h,s,"Pull down below the widgets to find an app. Swipe up or down along the dots to change widgets. Scroll inside a list to read it.");
     paragraph(h,s,"Hold an app and slide it to move it. Keep holding and tap other apps with a second finger to carry them together. Pause at either side to turn the page.");
+    paragraph(h,s,"Touch and drag slowly anywhere on Home, the widget wall or the App Library: a drop of liquid glass follows your finger and bends everything under it. Hover the S Pen to carry it with the pen. You can turn it off in Glint settings.");
     action(h,s,Today.primary(h,"Try app search",false,()->{s.close();h.openSearch(true);}));
     if(!isHome(h))action(h,s,Today.pill(h,"Set as home screen",null,()->{s.close();requestHome(h);}));
     paragraph(h,s,isHome(h)?"Hold an empty spot and tap Settings to change your home app.":"You can try Glint with your current home screen still set as the default.");

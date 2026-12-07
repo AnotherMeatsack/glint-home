@@ -8,3 +8,10 @@
 ## National Weather Service forecast fallback
 
 U.S. hourly and daily forecasts may use the [National Weather Service API](https://www.weather.gov/documentation/services-web-api) when the primary weather service is unavailable. NWS describes this API data as open data free for any purpose.
+
+## Glass shader adaptations
+
+The glass shader structure adapts [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (Copyright 2025 Kyant) and [Haze](https://github.com/chrisbanes/haze) (Copyright 2025 Christopher Banes and the Haze contributors), under Apache License 2.0. Glint modifies the rendering for its surfaces, wallpaper sampling, weather tint and motion.
+
+- AndroidLiquidGlass: [license](source/assets/licenses/android-liquid-glass/LICENSE.txt), [notice](source/assets/licenses/android-liquid-glass/NOTICE.txt).
+- Haze: [license](source/assets/licenses/haze/LICENSE.txt), [notice](source/assets/licenses/haze/NOTICE.txt).

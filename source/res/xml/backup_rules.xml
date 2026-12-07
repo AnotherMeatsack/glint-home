@@ -1,5 +1,6 @@
 <full-backup-content>
   <exclude domain="sharedpref" path="assistant_secrets.xml"/>
+    <exclude domain="sharedpref" path="glint_updates.xml"/>
   <exclude domain="sharedpref" path="assistant.xml"/>
   <exclude domain="sharedpref" path="icloud_calendar.xml"/>
   <exclude domain="sharedpref" path="mirror.xml"/>
@@ -7,4 +8,5 @@
   <exclude domain="sharedpref" path="watch_link.xml"/>
   <exclude domain="external" path="workspace/"/>
   <exclude domain="external" path="live-agents.json"/>
+    <exclude domain="file" path="glass-wallpaper.png"/>
 </full-backup-content>

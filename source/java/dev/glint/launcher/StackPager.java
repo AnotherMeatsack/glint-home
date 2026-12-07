@@ -38,7 +38,8 @@ final class StackPager extends ViewGroup {
   StackPager(Context c){
     super(c);setClipChildren(true);setClipToPadding(false);
     setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,android.graphics.Outline o){
-      o.setPath(Squircle.path(new android.graphics.RectF(0,0,v.getWidth(),v.getHeight()),Glint.dp(c,CORNER_DP)));
+      // The glass cards' own corner (a round rect), so their lit rim isn't trimmed; squircle widget faces fit inside it.
+      o.setRoundRect(0,0,v.getWidth(),v.getHeight(),Glint.dp(c,CORNER_DP));
     }});setClipToOutline(true);
     slop=ViewConfiguration.get(c).getScaledTouchSlop();
     gap=Glint.dp(c,6);   // the next card waits fully out of view until you swipe

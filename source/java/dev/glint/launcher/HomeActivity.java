@@ -108,6 +108,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     refreshAll(false);syncWorkspaceUpdates();hub.ensureBound();WeatherFeed.refresh(this,false);WatchLink.ensure(this);
     if(calStatus!=null&&calStatus.permission!=calendar.permitted()){calendar.stop();calendar.start((list,st)->{events=list;calStatus=st;today.update(list,st,light());updateIsland(false);});}
     syncBackdrop();
+    root.post(this::centerWallpaper);
     handler.removeCallbacks(minute);handler.postDelayed(minute,msToNextMinute());
     handler.removeCallbacks(islandCycle);handler.postDelayed(islandCycle,6000);
     weatherLive();
@@ -122,6 +123,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     super.onPause();resumed=false;syncWorkspaceUpdates();endEdgePreview();
     handler.removeCallbacks(revealInstalls);
     if(homeDrag!=null)homeDrag.clear();
+    if(liquid!=null)liquid.cancel();
     if(stackResize!=null&&stackResize.active)stackResize.cancel();
     cancelPendingApp();
     if(daylight!=null)daylight.setActive(false);
@@ -264,11 +266,27 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     stage=new GestureStage(this);root.addView(stage,new FrameLayout.LayoutParams(-1,-1));
     if(LiquidGlass.available())glassMotion=new DaylightRenderer.Motion(this,new DaylightRenderer.Motion.Host(){
       @Override public void frame(){updateGlass();}
-      @Override public void fast(boolean on){}
+      // While the light moves (tilt, reveal) the glass re-shades every frame: ask for the panel's top rate so it
+      // tracks the phone at 120 Hz instead of whatever rate Home happened to be idling at.
+      @Override public void fast(boolean on){LiquidGlass.fast(on);}
       @Override public void minute(){updateGlass();}
     },false);
     root.addOnLayoutChangeListener((v,l1,t1,r1,b1,l0,t0,r0,b0)->updateGlass());
+    // A drop of liquid glass under the finger that bends the live Home screen (see LiquidTouch).
+    if(LiquidTouch.supported())liquid=new LiquidTouch(root,new LiquidTouch.Host(){
+      @Override public boolean allowed(){
+        if(!resumed||launched||editingHome||(homeDrag!=null&&homeDrag.active())||!liquidTouchOn())return false;
+        if(homePos<-0.5f&&todayView!=null&&todayView.editingWidgets)return false;   // moving or resizing wall widgets
+        if(open.isEmpty())return true;   // Home pages and the widget wall
+        View top=open.get(open.size()-1);   // the App Library too, while no folder or menu is open over it
+        return open.size()==1&&top instanceof LibraryPanel&&((LibraryPanel)top).expanded==null&&((LibraryPanel)top).menu==null&&!((LibraryPanel)top).listMode;
+      }
+      // Only on Home's pages: on the widget wall and in the Library the dock and pill are faded out of sight.
+      @Override public View dock(){return bridgeable(dock);}
+      @Override public View pill(){return bridgeable(searchPill);}
+    });
     mirror=new Mirror(this,stage);mirror.setVisibility(View.GONE);root.addView(mirror,new FrameLayout.LayoutParams(-1,-1));
+    LiquidGlass.stage=stage;LiquidGlass.stageDim=()->todayScrim==null||todayScrim.getVisibility()!=View.VISIBLE?0:todayScrim.getAlpha()*(0x8C/255f);
     // The Today View dims the light behind it as it slides in.
     todayScrim=new View(this);todayScrim.setBackgroundColor(0x8C000000);todayScrim.setAlpha(0);todayScrim.setVisibility(View.INVISIBLE);stage.addView(todayScrim,new FrameLayout.LayoutParams(-1,-1));
     column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);column.setClipChildren(false);column.setClipToPadding(false);
@@ -355,6 +373,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(-1,Glint.dp(this,44),Gravity.TOP);root.addView(editBar,ep);
 
     todayView.setVisibility(View.INVISIBLE);stage.addView(todayView,new FrameLayout.LayoutParams(-1,-1));
+    // The wall's status-bar fade belongs to the screen, not the sliding page (no edge crossing the middle mid-swipe).
+    todayView.topFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);stage.addView(todayView.topFade);
     overlays=new FrameLayout(this);overlays.setElevation(Glint.dp(this,40));root.addView(overlays,new FrameLayout.LayoutParams(-1,-1));
     launchCard=new LaunchCard(this);launchCard.setVisibility(View.INVISIBLE);launchCard.setElevation(Glint.dp(this,46));root.addView(launchCard,new FrameLayout.LayoutParams(-1,-1));
     editBar.setElevation(Glint.dp(this,8));editBar.setClickable(true);
@@ -411,6 +431,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       case "weather":{
         // The Today View's live sky, as a Smart Stack card; it moves only while it's the card you're looking at.
         FrameLayout card=Today.card(this);stackWeather=todayView.new WeatherFace();card.addView(stackWeather,new FrameLayout.LayoutParams(-1,-1));
+        LiquidGlass.Surface wg=LiquidGlass.apply(card,26,LiquidGlass.Style.REGULAR,0x992A73E8);
+        // A touch darker behind the glass than other cards: light-weather tints carry white words on bright wallpapers.
+        wg.dimmer=()->Math.max(0.2,todayScrim==null||todayScrim.getVisibility()!=View.VISIBLE?0:todayScrim.getAlpha()*(0x8C/255f));
+        card.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        stackWeather.glass(wg,0x99);
         stackWeather.bind(WeatherFeed.get(this));card.setContentDescription("Weather");
         card.setOnClickListener(x->launch("@weather",x));
         WeatherFeed.listen(stackWeatherListener);
@@ -514,6 +539,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
+    if(request==PICK_PHOTO){
+      if(result==RESULT_OK&&data!=null&&data.getData()!=null)GlassWallpaper.choose(this,data.getData(),ok->{if(ok){syncBackdrop();toast("Wallpaper set");}else toast("Couldn't use that photo");});
+      return;
+    }
     if(request==PICK_WALLPAPER){
       int previous=prefs.getInt("wallpaper_before_picker",-1),current=homeWallpaperId();
       boolean changed=current>=0&&previous!=current;
@@ -737,7 +766,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
         if(panel.menu!=null)surface=panel.menu;
         else if(panel.expanded!=null)surface=panel.expanded;
       }
-      if(penEdge.move(surface,e)){penHover.clear();return true;}
+      if(penEdge.move(surface,e)){penHover.clear();if(liquid!=null)liquid.hoverAway();return true;}
+      if(liquid!=null&&liquid.hover(e)){penHover.clear();return super.dispatchGenericMotionEvent(e);}
       penHover.move(surface,e);
     }
     return super.dispatchGenericMotionEvent(e);
@@ -782,6 +812,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   boolean draggingHomeIcon(){return homeDrag!=null&&homeDrag.active();}
   @Override public boolean dispatchTouchEvent(MotionEvent e){
+    if(liquid!=null)liquid.touch(e);
     if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
       if(stackResize!=null&&stackResize.active&&!stackResize.tracking&&moveStack!=null&&!over(((FrameLayout)moveStack).getChildAt(1),e.getRawX(),e.getRawY()))stackResize.finishNow();
       penHover.clear();penEdge.stop();
@@ -1038,7 +1069,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     s.content.addView(r);show(s);
     handler.postDelayed(()->{e.requestFocus();WindowInsetsController ic=e.getWindowInsetsController();if(ic!=null)ic.show(WindowInsets.Type.ime());},260);
   }
-  String pendingIconPkg;static final int PICK_ICON=51,PICK_LAYOUT=52,SAVE_HOME=53,READ_HOME=54,PICK_WALLPAPER=55;
+  String pendingIconPkg;static final int PICK_ICON=51,PICK_LAYOUT=52,SAVE_HOME=53,READ_HOME=54,PICK_WALLPAPER=55,PICK_PHOTO=56;
   void changeIcon(String pkg,String name){
     Overlay.Sheet s=new Overlay.Sheet(this,"Icon for "+name);
     settingRow(s,"Icon packs","Apply to all apps",()->{s.close();openIconPacks();});
@@ -1579,6 +1610,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     float scale=(revealFocus<1?1+0.06f*(1-revealFocus):0.92f+0.08f*fo)*zoom;
     if(launchFocus>=0.999f&&!launched&&(launchSpring==null||!launchSpring.running)&&(stage.getPivotX()!=stage.getWidth()/2f||stage.getPivotY()!=stage.getHeight()/2f)){stage.setPivotX(stage.getWidth()/2f);stage.setPivotY(stage.getHeight()/2f);}
     stage.setScaleX(scale);stage.setScaleY(scale);
+    // While Home recedes behind a sheet or zooms for an app, its glass only moves because of that scale: hold it.
+    LiquidGlass.pausedUnder=Math.abs(scale-1f)>0.0005f?stage:null;
     gateBadges(launchFocus<0.995f||revealFocus<0.995f||revealPending);
     // Rack focus: a blurred mirror of Home fades in over the sharp one. The blur itself never changes size, so Android
     // renders it once and reuses it; animating the blur radius instead re-blurs the whole screen every frame.
@@ -1615,7 +1648,14 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
 
   /** The glass shows the Daylight behind it, so it follows the same light: tilt, reveal and time of day. */
-  DaylightRenderer.Motion glassMotion;
+  DaylightRenderer.Motion glassMotion;LiquidTouch liquid;
+  /** The dock or pill while it's really on screen (not faded for the widget wall, not mostly slid away for the Library). */
+  View bridgeable(View v){
+    if(v==null||v.getAlpha()<0.5f||homePos<-0.5f)return null;
+    for(Overlay o:open)if(!(o instanceof LibraryPanel)||o.p>=0.5f)return null;
+    return v;
+  }
+  boolean liquidTouchOn(){return getSharedPreferences("appearance",0).getBoolean("liquid_touch",true);}
   void updateGlass(){
     LiquidGlass.Backdrop b=LiquidGlass.BACKDROP;
     int w=b.w,h=b.h;float tx=b.tiltX,ty=b.tiltY,rv=b.reveal;SunLight.Light was=b.light;
@@ -1627,6 +1667,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     // Re-shade only when something the glass shows actually changed; layout passes alone don't count.
     boolean moved=Math.abs(tx-b.tiltX)>1e-4f||Math.abs(ty-b.tiltY)>1e-4f||Math.abs(rv-b.reveal)>1e-4f;
     if(lightChanged||w!=b.w||h!=b.h)LiquidGlass.invalidateAll(false);else if(moved)LiquidGlass.invalidateAll(true);
+    if(moved&&liquid!=null)liquid.relight();
   }
 
   Mirror mirror;
@@ -1650,6 +1691,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
 
   void registerOverlay(Overlay o){
+    if(liquid!=null)liquid.hoverAway();
     penHover.clear();penEdge.stop();
     o.depth=(ov,p)->applyFocus();
     o.onClosed=()->{open.remove(o);updateOverlayAccessibility();applyFocus();};
@@ -1903,6 +1945,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     settingRow(s,"Home gestures","",()->{s.close();Welcome.open(this);});
     switchRow(s,"Double-tap to lock",ap.getBoolean("double_tap_lock",true),on->ap.edit().putBoolean("double_tap_lock",on).apply(),true);
     settingRow(s,"Touch feedback",Haptics.STYLES[Haptics.style(this)],()->{ap.edit().putInt("touch_feedback",(Haptics.style(this)+1)%3).apply();Haptics.confirm(s);s.close();openSettings();});
+    switchRow(s,"Liquid drop under your finger",liquidTouchOn(),on->{ap.edit().putBoolean("liquid_touch",on).apply();if(!on&&liquid!=null)liquid.cancel();},true);
     switchRow(s,"Reduce Motion",ap.getBoolean("reduce_motion",false),on->{ap.edit().putBoolean("reduce_motion",on).commit();wallpaperCommand("dev.glint.launcher.action.PREFS");if(daylight!=null)daylight.setActive(resumed);},true);
     settingRow(s,"Bring Your Home Screen",HomeImport.canUndo(this)?"Imported":"",()->{s.close();handler.postDelayed(this::openImport,260);});
     settingRow(s,"Layout & recovery","",()->{s.close();handler.postDelayed(this::openLayoutRecovery,260);});
@@ -2103,6 +2146,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   @Override public void openWallpaper(){
     Overlay.Sheet s=new Overlay.Sheet(this,"Wallpaper");
+    // Through Glint, the glass keeps a copy of the photo and bends it; Android doesn't share wallpaper pixels otherwise.
+    settingRow(s,"Choose a photo","Liquid Glass bends it",()->{
+      Intent pick=Build.VERSION.SDK_INT>=33?new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES):new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+      try{startActivityForResult(pick,PICK_PHOTO);s.close();}catch(ActivityNotFoundException unavailable){toast("No photo picker available");}
+    });
     settingRow(s,"Choose a wallpaper","Android picker",()->{
       prefs.edit().putInt("wallpaper_before_picker",homeWallpaperId()).apply();
       try{startActivityForResult(new Intent(Intent.ACTION_SET_WALLPAPER),PICK_WALLPAPER);s.close();}
@@ -2110,11 +2158,45 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     });
     settingRow(s,"Use current phone wallpaper","",()->{prefs.edit().putBoolean("system_wallpaper",true).apply();syncBackdrop();s.close();});
     settingRow(s,"Use Glint Daylight","",()->{prefs.edit().putBoolean("system_wallpaper",false).apply();syncBackdrop();s.close();});
+    settingRow(s,"Let glass see your wallpaper",GlassWallpaper.ready()?"On":GlassWallpaper.canReadPhone()?"Allowed":"All files access",()->{s.close();openGlassAccess();});
     show(s);
   }
 
+  /**
+   * Android only shares the wallpaper's pixels with apps that have All-files access. Without them Liquid Glass can't bend
+   * the photo behind it, so it falls back to plain frost. This opens Glint's switch in Android Settings.
+   */
+  void openGlassAccess(){
+    Intent i=new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()));
+    try{startActivity(i);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}catch(Exception ignored){toast("Open Settings › Apps › Glint › All files access");}}
+  }
+  /** Asked once: the glass is showing plain frost because it can't see the photo behind it. */
+  void offerGlassAccess(){
+    if(prefs.getBoolean("glass_access_offered",false)||GlassWallpaper.canReadPhone()||!resumed||!open.isEmpty()||editingHome||launched||revealPending||paging||draggingHomeIcon())return;
+    Overlay.Sheet s=new Overlay.Sheet(this,"Let the glass see your wallpaper");
+    prefs.edit().putBoolean("glass_access_offered",true).apply();   // once, however it's dismissed
+    Runnable answered=()->{};
+    Welcome.paragraph(this,s,"Liquid Glass bends the picture behind it, but Android only shares your wallpaper with apps you allow. Turn on All files access for Glint, or pick the photo through Glint, and the widgets, dock and App Library will bend it as you drag. Glint only reads the wallpaper.");
+    Welcome.action(this,s,Today.primary(this,"Allow in Settings",false,()->{answered.run();s.close();openGlassAccess();}));
+    Welcome.action(this,s,Today.pill(this,"Choose a photo instead",null,()->{answered.run();s.close();openWallpaper();}));
+    Welcome.action(this,s,Today.pill(this,"Not now",null,()->{answered.run();s.close();}));
+    show(s);
+  }
+
+  /**
+   * Glint never scrolls the wallpaper with its pages, so pin it to the centre explicitly: the glass's copy of the photo
+   * is centre-cropped, and this keeps what Android shows lined up with what the glass bends.
+   */
+  void centerWallpaper(){
+    if(root==null||root.getWindowToken()==null)return;
+    try{WallpaperManager wm=WallpaperManager.getInstance(this);wm.setWallpaperOffsetSteps(0f,0f);wm.setWallpaperOffsets(root.getWindowToken(),0.5f,0.5f);}catch(RuntimeException ignored){}
+  }
+
   void syncBackdrop(){
-    boolean live=prefs.getBoolean("system_wallpaper",false)||DaylightView.liveWallpaperActive(this);
+    boolean daylightLive=DaylightView.liveWallpaperActive(this);
+    GlassWallpaper.onBlind=()->handler.postDelayed(this::offerGlassAccess,600);
+    GlassWallpaper.refresh(this,prefs.getBoolean("system_wallpaper",false)&&!daylightLive);
+    boolean live=prefs.getBoolean("system_wallpaper",false)||daylightLive;
     if(live&&daylight!=null){daylight.setActive(false);root.removeView(daylight);daylight=null;}
     else if(!live&&daylight==null){daylight=new DaylightView(this);root.addView(daylight,0,new FrameLayout.LayoutParams(-1,-1));daylight.setActive(resumed);}
   }

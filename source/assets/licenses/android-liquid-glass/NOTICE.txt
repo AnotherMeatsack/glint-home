@@ -1,0 +1,5 @@
+AndroidLiquidGlass
+Copyright 2025 Kyant
+https://github.com/Kyant0/AndroidLiquidGlass
+
+Glint adapts the shader structure and modifies the rendering for its launcher surfaces, touch response, wallpaper sampling, weather tint and motion.

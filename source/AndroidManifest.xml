@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.glint.launcher" android:versionCode="38" android:versionName="1.3.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.glint.launcher" android:versionCode="39" android:versionName="1.4.1">
  <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
  <uses-permission android:name="android.permission.INTERNET"/>
@@ -22,6 +22,8 @@
  <uses-permission android:name="android.permission.READ_SYNC_SETTINGS"/>
  <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS"/>
  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+ <!-- Lets Liquid Glass read the phone's own wallpaper so it can bend it; the owner grants it in Android Settings. -->
+ <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ScopedStorage"/>
  <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
  <uses-permission android:name="android.permission.CAMERA"/>

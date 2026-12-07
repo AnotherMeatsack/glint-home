@@ -415,7 +415,7 @@ final class DaylightRenderer {
     private void listen(boolean on){
       if(rotation==null||on==listening)return;
       listening=on;
-      if(on){primed=false;sensors.registerListener(this,rotation,SensorManager.SENSOR_DELAY_GAME,handler);}
+      if(on){primed=false;sensors.registerListener(this,rotation,8_333,handler);/* one sample per 120 Hz frame */}
       else sensors.unregisterListener(this);
     }
 
