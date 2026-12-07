@@ -36,32 +36,54 @@ final class ControlsPanel extends Overlay {
     setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets s=in.getInsets(WindowInsets.Type.systemBars());column.setPadding(column.getPaddingLeft(),s.top+Glint.dp(h,24),column.getPaddingRight(),column.getPaddingBottom());return in;});
   }
 
-  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();try{if(torchId!=null)cameras.registerTorchCallback(torchCallback,h.handler);}catch(Exception ignored){}}
-  @Override protected void onDetachedFromWindow(){try{cameras.unregisterTorchCallback(torchCallback);}catch(Exception ignored){}super.onDetachedFromWindow();}
+  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();try{if(torchId!=null)cameras.registerTorchCallback(torchCallback,h.handler);}catch(Exception ignored){}h.hub.add(follow);}
+  @Override protected void onDetachedFromWindow(){h.hub.remove(follow);try{cameras.unregisterTorchCallback(torchCallback);}catch(Exception ignored){}super.onDetachedFromWindow();}
+  /** The media tile follows the player while Control Center is open (rebuilt only when what it shows changes). */
+  String mediaShown="";
+  final LiveHub.Listener follow=what->{if((what&(LiveHub.MEDIA|LiveHub.ACCESS))!=0&&!closing&&!mediaSignature().equals(mediaShown))build();};
+  String mediaSignature(){LiveHub.Media m=h.hub.media();return m==null?"none:"+LiveHub.access(h):m.key+"|"+m.playing;}
 
-  int cell(){int w=getResources().getDisplayMetrics().widthPixels-Glint.dp(getContext(),44);return (w-Glint.dp(getContext(),12)*3)/4;}
+  static final int COLUMN_DP=440;
+  int columnWidth(){int w=getWidth()>0?getWidth():h.root!=null&&h.root.getWidth()>0?h.root.getWidth():getResources().getDisplayMetrics().widthPixels;return Math.min(w,Glint.dp(getContext(),COLUMN_DP));}
+  int cell(){int w=columnWidth()-Glint.dp(getContext(),44);return (w-Glint.dp(getContext(),12)*3)/4;}
+  int builtCell;
+  @Override protected void onMeasure(int ws,int hs){
+    LayoutParams lp=(LayoutParams)column.getLayoutParams();int w=Math.min(MeasureSpec.getSize(ws),Glint.dp(getContext(),COLUMN_DP));
+    lp.width=w;lp.gravity=Gravity.TOP|Gravity.END;
+    super.onMeasure(ws,hs);
+    // A resize while open (rotation, fold) rebuilds the tiles at the new cell size, after this layout pass.
+    int next=(w-Glint.dp(getContext(),44)-Glint.dp(getContext(),12)*3)/4;
+    if(builtCell>0&&next!=builtCell){builtCell=next;post(this::build);}
+  }
 
   void build(){
-    grid.removeAllViews();int c=cell(),gap=Glint.dp(getContext(),12);
+    grid.removeAllViews();int c=cell(),gap=Glint.dp(getContext(),12);builtCell=c;mediaShown=mediaSignature();
     // Media: 2×2.
-    LiveHub.Media m=h.hub.media();
+    LiveHub.Media m=h.hub.media();int access=m!=null?LiveHub.LIVE:LiveHub.access(h);boolean off=MediaAccess.off(access);
     LinearLayout media=new LinearLayout(h);media.setOrientation(LinearLayout.VERTICAL);media.setPadding(Glint.dp(h,14),Glint.dp(h,12),Glint.dp(h,14),Glint.dp(h,10));LiquidGlass.apply(media,24,LiquidGlass.Style.REGULAR,0x33101014);
-    TextView t=Glint.text(h,m==null?"Not Playing":m.title,14,640,Glint.INK);t.setMaxLines(2);t.setEllipsize(TextUtils.TruncateAt.END);media.addView(t);
-    TextView a=Glint.text(h,m==null?"Apple Music":m.artist,12.5f,450,Glint.INK2);a.setSingleLine();a.setEllipsize(TextUtils.TruncateAt.END);media.addView(a,new LinearLayout.LayoutParams(-1,0,1));
+    TextView t=Glint.text(h,m==null?MediaAccess.headline(access):m.title,14,640,Glint.INK);t.setMaxLines(2);t.setEllipsize(TextUtils.TruncateAt.END);media.addView(t);
+    TextView a=Glint.text(h,m==null?MediaAccess.detail(access):m.artist,12.5f,450,Glint.INK2);a.setMaxLines(off?2:1);a.setEllipsize(TextUtils.TruncateAt.END);media.addView(a,new LinearLayout.LayoutParams(-1,0,1));
     LinearLayout ctl=new LinearLayout(h);ctl.setGravity(Gravity.CENTER);
-    for(String[] g:new String[][]{{"prev","Previous"},{m!=null&&m.playing?"pause":"play",m!=null&&m.playing?"Pause":"Play"},{"next","Next"}}){
+    if(off){
+      // Honest about why nothing shows; Turn on opens Settings, and opening things from here is silent.
+      TextView on=Today.pill(h,"Turn on",null,()->{close();MediaAccess.guide(h);});on.setContentDescription("Turn on Now Playing");ctl.addView(on,new LinearLayout.LayoutParams(-2,Glint.dp(h,48)));
+    }else for(String[] g:new String[][]{{"prev","Previous"},{m!=null&&m.playing?"pause":"play",m!=null&&m.playing?"Pause":"Play"},{"next","Next"}}){
       ImageView b=new ImageView(h);b.setImageDrawable(Glyphs.make(h,g[0],Glint.INK));b.setPadding(Glint.dp(h,8),Glint.dp(h,8),Glint.dp(h,8),Glint.dp(h,8));b.setContentDescription(g[1]);
-      b.setOnClickListener(v->{Haptics.confirm(v);if(m==null||m.controller==null)h.launch("com.apple.android.music",null);else{h.MediaController(m).run(g[0]);h.handler.postDelayed(this::build,350);}});StudioMotion.press(b,0.85f);
-      ctl.addView(b,new LinearLayout.LayoutParams(0,Glint.dp(h,40),1));
+      // Prev/next only when the player supports them (nothing playing: just Play, which resumes the last player).
+      boolean shown=g[0].equals("prev")?m!=null&&m.canSkipPrevious():g[0].equals("next")?m!=null&&m.canSkipNext():true;
+      if(!shown)b.setVisibility(View.INVISIBLE);
+      b.setOnClickListener(v->{Haptics.confirm(v);h.hub.control(g[0]);h.handler.postDelayed(this::build,350);});StudioMotion.press(b,0.85f);
+      ctl.addView(b,new LinearLayout.LayoutParams(0,Glint.dp(h,48),1));
     }
     media.addView(ctl);
+    media.setContentDescription(m==null?"Now Playing. "+MediaAccess.headline(access):"Now Playing. "+m.title+(m.artist.isEmpty()?"":" by "+m.artist));
     add(media,0,0,2,2,c,gap);
     // Toggles.
     torchTile=toggle("Flashlight","torch",torch,()->{try{if(torchId!=null){cameras.setTorchMode(torchId,!torch);}}catch(Exception ignored){}});add(torchTile,0,2,1,1,c,gap);
     int f=h.hub.filter();boolean dnd=f==NotificationManager.INTERRUPTION_FILTER_PRIORITY||f==NotificationManager.INTERRUPTION_FILTER_ALARMS||f==NotificationManager.INTERRUPTION_FILTER_NONE;
     focusTile=toggle("Focus","moon",dnd,()->{h.hub.filter(dnd?NotificationManager.INTERRUPTION_FILTER_ALL:NotificationManager.INTERRUPTION_FILTER_PRIORITY);h.handler.postDelayed(this::build,300);});add(focusTile,0,3,1,1,c,gap);
-    add(toggle("Wi-Fi","wifi",wifiOn(),()->open(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))),1,2,1,1,c,gap);
-    add(toggle("Bluetooth","bt",btOn(),()->open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))),1,3,1,1,c,gap);
+    add(toggle("Wi-Fi","wifi",wifiOn(),()->open(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)),false),1,2,1,1,c,gap);
+    add(toggle("Bluetooth","bt",btOn(),()->open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)),false),1,3,1,1,c,gap);
     // Shortcuts row.
     // Tall sliders you drag, like iPhone's: brightness and volume.
     add(new Slider(h,"sun",brightness(),this::setBrightness,"Brightness"),2,0,2,1,c,gap);
@@ -83,19 +105,22 @@ final class ControlsPanel extends Overlay {
     v.setClickable(true);grid.addView(v,lp);
   }
 
-  View toggle(String label,String glyph,boolean on,Runnable run){
+  View toggle(String label,String glyph,boolean on,Runnable run){return toggle(label,glyph,on,run,true);}
+  /** {@code inPlace}: the tile changes something right here (haptic confirm); false when it opens Settings (silent). */
+  View toggle(String label,String glyph,boolean on,Runnable run,boolean inPlace){
     FrameLayout f=new FrameLayout(h);
     GradientDrawable bg=new GradientDrawable();bg.setShape(GradientDrawable.OVAL);bg.setColor(on?0xF2FFFFFF:0x2EFFFFFF);f.setBackground(bg);
     ImageView i=new ImageView(h);i.setImageDrawable(icon(glyph,on?0xFF0A0A0C:Glint.INK));
     int pad=Glint.dp(h,20);i.setPadding(pad,pad,pad,pad);f.addView(i,new FrameLayout.LayoutParams(-1,-1));
     f.setContentDescription(label+(on?", on":", off"));
-    f.setOnClickListener(v->{Haptics.confirm(v);run.run();});StudioMotion.press(f,0.9f);
+    f.setOnClickListener(v->{if(inPlace)Haptics.confirm(v);run.run();});StudioMotion.press(f,0.9f);
     return f;
   }
+  // Shortcuts open something (Timer, Sound, Ask Claude): opening stays silent, like opening apps from Home.
   View shortcut(String label,String glyph,Runnable run){
     FrameLayout f=new FrameLayout(h);LiquidGlass.apply(f,22,LiquidGlass.Style.REGULAR,0x33101014);
     ImageView i=new ImageView(h);i.setImageDrawable(icon(glyph,Glint.INK));int pad=Glint.dp(h,20);i.setPadding(pad,pad,pad,pad);f.addView(i,new FrameLayout.LayoutParams(-1,-1));
-    f.setContentDescription(label);f.setOnClickListener(v->{Haptics.confirm(v);run.run();});StudioMotion.press(f,0.9f);
+    f.setContentDescription(label);f.setOnClickListener(v->run.run());StudioMotion.press(f,0.9f);
     return f;
   }
   View app(String label,String pkg){

@@ -57,8 +57,18 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
     activities.put(a.key,a);return true;
   }
 
+  /** What's playing. One object per change key; position fields refresh in place so holders never go stale. */
   static final class Media {
-    String title="",artist="",app="",pkg="";Bitmap art;boolean playing;MediaController controller;long position,duration;
+    String title="",artist="",album="",app="",pkg="",key="";Bitmap art;int artSig;boolean playing;int state;long actions;MediaController controller;PendingIntent sessionActivity;
+    long position,positionUpdateTime,duration;float speed=1;
+    /** The reported position advanced by the time since it was reported. Some players report speed 0 while playing; buffering holds still. */
+    long positionNow(){long p=position;if(state==PlaybackState.STATE_PLAYING&&positionUpdateTime>0)p+=(long)((SystemClock.elapsedRealtime()-positionUpdateTime)*(speed>0?speed:1f));p=Math.max(0,p);return duration>0?Math.min(duration,p):p;}
+    boolean can(long action){return (actions&action)!=0;}
+    // Gated like Android's own media controls: a button only shows for what the session says it supports.
+    boolean canSkipNext(){return can(PlaybackState.ACTION_SKIP_TO_NEXT);}
+    boolean canSkipPrevious(){return can(PlaybackState.ACTION_SKIP_TO_PREVIOUS);}
+    boolean canSeek(){return duration>0&&can(PlaybackState.ACTION_SEEK_TO);}
+    boolean sameTrack(Media o){return o!=null&&pkg.equals(o.pkg)&&title.equals(o.title)&&artist.equals(o.artist)&&album.equals(o.album);}
   }
 
   private static LiveHub instance;
@@ -69,6 +79,8 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
   final LinkedHashMap<String,Note> notes=new LinkedHashMap<>();
   volatile NotificationListenerServiceRef service;
   Media media;
+  /** The last app that played anything in this process (memory only), so an empty card can still open it. */
+  String lastPkg="";
   long lastArrival;String lastArrivalKey="";
   MediaSessionManager sessions;MediaController active;
   final MediaController.Callback mediaCallback=new MediaController.Callback(){
@@ -88,13 +100,47 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
 
   // ---------------- Notification access ----------------
 
+  /**
+   * A connected listener proves access without asking the system. Otherwise the last answer is reused: asking means
+   * binder calls (NotificationManager, AppOps, PackageManager), and cards ask on every return to Home. Home refreshes the
+   * answer after its first frame (refreshAccess), and connecting or losing the listener clears it.
+   */
   boolean accessGranted(){
-    String flat=android.provider.Settings.Secure.getString(app.getContentResolver(),"enabled_notification_listeners");
-    return flat!=null&&flat.contains(app.getPackageName()+"/");
+    if(service!=null)return true;
+    int k=accessCache;if(k>=0)return k==CONNECTING;
+    return queryGranted();
+  }
+  private boolean queryGranted(){
+    try{return app.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(app,AssistantNotifications.class));}catch(RuntimeException e){return false;}
+  }
+
+  static final int OFF=0,RESTRICTED_LIKELY=1,CONNECTING=2,LIVE=3;
+  /** Without a bound listener: OFF, RESTRICTED_LIKELY or CONNECTING as last found, or -1 when not known. */
+  volatile int accessCache=-1;
+  /** Now Playing access, honestly: off, off and probably blocked by restricted settings, on but not bound yet, or live. */
+  static int access(Context c){LiveHub h=get(c);if(h.service!=null)return LIVE;int k=h.accessCache;return k>=0?k:h.computeAccess();}
+  private int computeAccess(){int k=queryGranted()?CONNECTING:restrictedLikely(app)?RESTRICTED_LIKELY:OFF;accessCache=k;return k;}
+  /** Asks the system again (off Home's first frame); tells the cards only if the answer changed. */
+  void refreshAccess(){if(service!=null)return;int was=accessCache,now=computeAccess();if(was>=0&&was!=now)emit(ACCESS|MEDIA);}
+  /**
+   * Android 13+ greys out notification access for apps installed from a file until App info › ⋮ › Allow restricted
+   * settings. The app op is the system's own answer when it can be read; the install source is the fallback guess.
+   */
+  /** The system's ACCESS_RESTRICTED_SETTINGS mode for this app, or -1 where the build won't say. */
+  static int restrictedOp(Context c){
+    try{return c.getSystemService(AppOpsManager.class).unsafeCheckOpNoThrow("android:access_restricted_settings",android.os.Process.myUid(),c.getPackageName());}catch(RuntimeException unreadable){return -1;}
+  }
+  static boolean restrictedLikely(Context c){
+    if(Build.VERSION.SDK_INT<33)return false;
+    String pkg=c.getPackageName();int mode=restrictedOp(c);
+    if(mode==AppOpsManager.MODE_ALLOWED||mode==AppOpsManager.MODE_DEFAULT)return false;if(mode==AppOpsManager.MODE_ERRORED||mode==AppOpsManager.MODE_IGNORED)return true;
+    try{InstallSourceInfo i=c.getPackageManager().getInstallSourceInfo(pkg);int src=i.getPackageSource();
+      // Only installs from a file are restricted. ADB installs (no installer) are not, so they get the plain Turn on.
+      return src==PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE||src==PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE;}catch(Exception e){return false;}
   }
 
   void connected(NotificationListenerServiceRef ref){
-    service=ref;
+    service=ref;accessCache=-1;
     main.post(()->{
       notes.clear();
       activities.clear();
@@ -107,7 +153,8 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
   void ensureBound(){
     if(service==null&&accessGranted())try{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(app,AssistantNotifications.class));}catch(Exception ignored){}
   }
-  void disconnected(){service=null;main.postDelayed(this::ensureBound,1500);main.post(()->{unbindMedia();if(!accessGranted())notes.clear();emit(ACCESS|NOTES|AGENTS);});}
+  // MEDIA too: unbindMedia clears what's playing, and every card must drop the dead controller now, not on next resume.
+  void disconnected(){service=null;accessCache=-1;main.postDelayed(this::ensureBound,1500);main.post(()->{unbindMedia();if(!accessGranted())notes.clear();emit(ACCESS|NOTES|AGENTS|MEDIA);});}
 
   void posted(StatusBarNotification s){main.post(()->{try{if(activity(s))emit(ACTIVITIES);if(accept(s,true))emit(NOTES|AGENTS);}catch(Exception bad){android.util.Log.w("GlintLive","Ignored a malformed notification from "+s.getPackageName(),bad);}});}
   void removed(StatusBarNotification s){main.post(()->{if(activities.remove(s.getKey())!=null)emit(ACTIVITIES);if(notes.remove(s.getKey())!=null)emit(NOTES|AGENTS);});}
@@ -229,41 +276,110 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
   // ---------------- Now playing ----------------
 
   void bindMedia(){
+    MediaSessionManager msm=app.getSystemService(MediaSessionManager.class);ComponentName me=new ComponentName(app,AssistantNotifications.class);
     try{
-      if(sessions==null){sessions=app.getSystemService(MediaSessionManager.class);sessions.addOnActiveSessionsChangedListener(sessionsChanged,new ComponentName(app,AssistantNotifications.class),main);}
-      List<MediaController> list=sessions.getActiveSessions(new ComponentName(app,AssistantNotifications.class));
+      // Ask for the list first: without access it throws before anything is registered, so nothing is left half-bound.
+      List<MediaController> list=msm.getActiveSessions(me);
+      if(sessions==null){msm.addOnActiveSessionsChangedListener(sessionsChanged,me,main);sessions=msm;}
       MediaController pick=null;
       for(MediaController m:list){PlaybackState st=m.getPlaybackState();if(st!=null&&st.getState()==PlaybackState.STATE_PLAYING){pick=m;break;}}
+      // Nothing playing: stay with the session already shown rather than flipping to whichever is listed first.
+      if(pick==null&&active!=null)for(MediaController m:list)if(m.getSessionToken().equals(active.getSessionToken())){pick=active;break;}
       if(pick==null&&!list.isEmpty())pick=list.get(0);
       if(active!=null&&(pick==null||!active.getSessionToken().equals(pick.getSessionToken()))){active.unregisterCallback(mediaCallback);active=null;}
       if(pick!=null&&active==null){active=pick;active.registerCallback(mediaCallback,main);}
-    }catch(SecurityException notGranted){active=null;}
+    }catch(SecurityException notGranted){if(active!=null){try{active.unregisterCallback(mediaCallback);}catch(RuntimeException ignored){}active=null;}}
     readMedia();
   }
   void unbindMedia(){
-    if(active!=null){active.unregisterCallback(mediaCallback);active=null;}
+    if(active!=null){try{active.unregisterCallback(mediaCallback);}catch(RuntimeException ignored){}active=null;}
     if(sessions!=null){try{sessions.removeOnActiveSessionsChangedListener(sessionsChanged);}catch(Exception ignored){}sessions=null;}
     media=null;
   }
+  /** A cheap fingerprint of album art: its size and an 8×8 sample of its pixels (size alone for hardware bitmaps). */
+  static int artSig(Bitmap b){
+    if(b==null)return 0;int w=b.getWidth(),h=b.getHeight(),sig=w*31+h;
+    try{
+      if(b.isRecycled()||b.getConfig()==Bitmap.Config.HARDWARE||w<1||h<1)return sig;
+      for(int y=0;y<8;y++)for(int x=0;x<8;x++)sig=sig*31+b.getPixel(x*(w-1)/7,y*(h-1)/7);
+    }catch(RuntimeException unreadable){}
+    return sig;
+  }
   void readMedia(){
-    Media m=null;
-    if(active!=null){
-      MediaMetadata meta=active.getMetadata();PlaybackState st=active.getPlaybackState();
-      if(meta!=null&&st!=null&&st.getState()!=PlaybackState.STATE_NONE&&st.getState()!=PlaybackState.STATE_STOPPED&&st.getState()!=PlaybackState.STATE_ERROR){
+    Media m=null;MediaController c=active;
+    if(c!=null){
+      MediaMetadata meta=null;PlaybackState st=null;
+      try{meta=c.getMetadata();st=c.getPlaybackState();}catch(RuntimeException deadSession){}
+      int s=st==null?PlaybackState.STATE_NONE:st.getState();
+      if(meta!=null&&s!=PlaybackState.STATE_NONE&&s!=PlaybackState.STATE_STOPPED&&s!=PlaybackState.STATE_ERROR){
         m=new Media();
         m.title=clean(meta.getString(MediaMetadata.METADATA_KEY_TITLE),90);
         m.artist=clean(meta.getString(MediaMetadata.METADATA_KEY_ARTIST),90);
         if(m.artist.isEmpty())m.artist=clean(meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),90);
-        m.art=meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(m.art==null)m.art=meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        m.playing=st.getState()==PlaybackState.STATE_PLAYING||st.getState()==PlaybackState.STATE_BUFFERING;
-        m.pkg=active.getPackageName();m.app=label(m.pkg);m.controller=active;
-        m.duration=meta.getLong(MediaMetadata.METADATA_KEY_DURATION);m.position=st.getPosition();
+        m.album=clean(meta.getString(MediaMetadata.METADATA_KEY_ALBUM),90);
+        m.state=s;m.playing=s==PlaybackState.STATE_PLAYING||s==PlaybackState.STATE_BUFFERING;m.actions=st.getActions();
+        m.position=st.getPosition();m.positionUpdateTime=st.getLastPositionUpdateTime();m.speed=st.getPlaybackSpeed();
+        m.duration=Math.max(0,meta.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        m.pkg=c.getPackageName();m.app=label(m.pkg);m.controller=c;
+        try{m.sessionActivity=c.getSessionActivity();}catch(RuntimeException ignored){}
+        Bitmap art=meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(art==null)art=meta.getBitmap(MediaMetadata.METADATA_KEY_ART);if(art==null)art=meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        // Every metadata read decodes a new Bitmap. The same track keeps the first one, so art-keyed caches (blurred
+        // backdrops, edge colours) stay warm and a playback-state change never looks like new art.
+        Media was=media;
+        // "The same art" means the same pixels (a sparse sample), not just the same size: a player that swaps a
+        // placeholder for the real cover at the same size must still update every card.
+        int sig=artSig(art);
+        m.art=art!=null&&m.sameTrack(was)&&was.art!=null&&was.artSig==sig?was.art:art;m.artSig=sig;
+        m.key=m.pkg+"|"+m.title+"|"+m.artist+"|"+m.album+"|"+m.duration+"|"+s+"|"+m.actions+"|"+(art==null?"-":Integer.toHexString(sig));
         if(m.title.isEmpty())m=null;
       }
     }
-    boolean changed=(media==null)!=(m==null)||m!=null&&(!m.title.equals(media.title)||m.playing!=media.playing||m.art!=media.art);
-    media=m;
-    if(changed)emit(MEDIA);
+    Media was=media;
+    if(m!=null&&was!=null&&m.key.equals(was.key)){
+      // Same thing playing: only the clock moved (seek, buffering resume, a republished position). No emit.
+      was.position=m.position;was.positionUpdateTime=m.positionUpdateTime;was.speed=m.speed;was.controller=m.controller;was.sessionActivity=m.sessionActivity;return;
+    }
+    media=m;if(m!=null)lastPkg=m.pkg;
+    if(was!=null||m!=null)emit(MEDIA);
   }
   Media media(){return media;}
+
+  // ---------------- One way to control what's playing ----------------
+  // Every surface (stack card, Today, island, Control Center, edge, watch, Drive) goes through here. With no controller
+  // (access off, or no session) play/pause/next/previous become media keys, which need no permission and reach the
+  // session Android routes media buttons to (the last player). Glint never opens a MediaSession of its own: an active
+  // one would take the media buttons, steering-wheel keys included, away from the real player.
+
+  MediaController controller(){Media m=media;return m!=null&&m.controller!=null?m.controller:active;}
+  boolean hasController(){return controller()!=null;}
+  long actions(){Media m=media;if(m!=null)return m.actions;MediaController c=active;try{PlaybackState st=c==null?null:c.getPlaybackState();return st==null?0:st.getActions();}catch(RuntimeException e){return 0;}}
+  boolean canSkipNext(){return (actions()&PlaybackState.ACTION_SKIP_TO_NEXT)!=0;}
+  boolean canSkipPrevious(){return (actions()&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0;}
+  boolean canSeek(){Media m=media;return m!=null&&m.canSeek();}
+  boolean playing(){Media m=media;return m!=null&&m.playing;}
+
+  boolean play(){MediaController c=controller();if(c==null)return key(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);try{c.getTransportControls().play();return true;}catch(RuntimeException dead){return key(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);}}
+  boolean pause(){MediaController c=controller();if(c==null)return key(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);try{c.getTransportControls().pause();return true;}catch(RuntimeException dead){return key(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);}}
+  boolean toggle(){if(controller()==null)return key(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);return playing()?pause():play();}
+  boolean next(){MediaController c=controller();if(c==null)return key(android.view.KeyEvent.KEYCODE_MEDIA_NEXT);if(!canSkipNext())return false;try{c.getTransportControls().skipToNext();return true;}catch(RuntimeException dead){return false;}}
+  boolean previous(){MediaController c=controller();if(c==null)return key(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS);if(!canSkipPrevious())return false;try{c.getTransportControls().skipToPrevious();return true;}catch(RuntimeException dead){return false;}}
+  boolean seekTo(long ms){
+    Media m=media;MediaController c=controller();if(c==null||m==null||!m.canSeek())return false;
+    long to=Math.max(0,Math.min(m.duration,ms));
+    try{c.getTransportControls().seekTo(to);}catch(RuntimeException dead){return false;}
+    m.position=to;m.positionUpdateTime=SystemClock.elapsedRealtime();   // the bar lands where you let go, not where it was
+    return true;
+  }
+  /** "play", "pause", "toggle", "next", "prev"/"previous": for surfaces that pass the control as a word. */
+  boolean control(String what){
+    switch(what==null?"":what){case "play":return play();case "pause":return pause();case "next":return next();case "prev":case "previous":return previous();default:return toggle();}
+  }
+  /** A key press and release to the system's media-button session, exactly like a headset or steering-wheel button. */
+  boolean key(int code){
+    try{android.media.AudioManager am=app.getSystemService(android.media.AudioManager.class);long t=SystemClock.uptimeMillis();
+      am.dispatchMediaKeyEvent(new android.view.KeyEvent(t,t,android.view.KeyEvent.ACTION_DOWN,code,0));
+      am.dispatchMediaKeyEvent(new android.view.KeyEvent(t,t,android.view.KeyEvent.ACTION_UP,code,0));return true;}catch(RuntimeException e){return false;}
+  }
+  /** Opens the player the way its own notification would (its session activity). False if it has none. */
+  boolean openPlayer(android.app.Activity from){Media m=media;return m!=null&&m.sessionActivity!=null&&fire(m.sessionActivity,from);}
 }

@@ -84,7 +84,10 @@ final class BounceScroll extends ScrollView {
     return handled;
   }
 
+  /** Inside a card that pages (the Smart Stack): when everything fits, drags belong to the card's pager, not a bounce. */
+  boolean passWhenFits;
   @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+    if (passWhenFits && fits()) return false;
     if (cushion.blocksDrag(event)) return false;
     if (event.getActionMasked() == MotionEvent.ACTION_MOVE && fits()
         && getChildCount() != 0 && (getNestedScrollAxes() & SCROLL_AXIS_VERTICAL) == 0

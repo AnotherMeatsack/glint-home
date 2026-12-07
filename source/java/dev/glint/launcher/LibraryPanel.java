@@ -12,7 +12,8 @@ import android.widget.*;
 import java.util.*;
 
 /**
- * App Library, after iPhone's: category folders in two columns (Suggestions, Recently Added, then categories by use).
+ * App Library, after iPhone's: category folders in two columns (Suggestions, Recently Added, then categories by use);
+ * on wide windows, as on iPad, the folders stay phone-size and the shelf gains columns.
  * A folder shows three apps you can open directly and a cluster of the next four that opens the whole folder, which
  * grows out of its tile into a large glass panel. The search capsule switches to the alphabetical list with a letter
  * scrubber that ticks under the thumb; Cancel or Back returns to the folders.
@@ -28,8 +29,52 @@ final class LibraryPanel extends Overlay {
 
   // Folders
   final FrameLayout listHost;final BounceScroll shelfScroll;final LinearLayout shelf;final ImageView done;final TextView cancel;
-  /** Tile side, the large icon cell (the same pixel size as Home's icons, so they share the icon cache) and the mini icon. */
+  /** Tile side when the Library opened, the large icon cell (the same pixel size as Home's icons, so they share the icon cache) and the mini icon. */
   final int tileW,iconPx,miniPx;
+  /** Side margin of the shelf and the space between folder columns. */
+  final int gutter,gap;
+  /** Phones (narrower than WIDE_DP): two folder columns in a column at most COLUMN_DP wide, centered. */
+  static final int COLUMN_DP=520;
+  /**
+   * Wide windows (tablets, unfolded foldables, wide split screen), as on iPadOS: the folders keep the size a phone-width
+   * window (PHONE_DP) gives them, never larger, and the shelf adds columns instead, three or four, in a centered column
+   * just wide enough for them and never wider than WIDE_COLUMN_DP.
+   */
+  static final int WIDE_DP=600,PHONE_DP=412,WIDE_COLUMN_DP=900;
+  /** Folder columns the shelf's rows are built with. Follows the panel's width, so a rotation or unfold regroups the same tiles. */
+  int columns;
+  boolean wide(int w){return w>=Glint.dp(getContext(),WIDE_DP);}
+  /** The folder tile a phone-width window gets; the wide layout's tiles are never bigger. */
+  int phoneTile(){return (Glint.dp(getContext(),PHONE_DP)-2*gutter-gap)/2;}
+  /** Room for tiles and the gaps between them on a wide window. */
+  int wideRoom(int w){return Math.min(w,Glint.dp(getContext(),WIDE_COLUMN_DP))-2*gutter;}
+  /** How many folder columns a panel this wide shows. */
+  int columnsFor(int w){
+    if(!wide(w))return 2;
+    // A near fit still gets its column (tiles give up to 3%), so an 800 dp portrait tablet shows four, not three.
+    return Math.max(3,Math.min(4,(wideRoom(w)+gap)/(Math.round(phoneTile()*0.97f)+gap)));
+  }
+  /** Tile side on a wide window: phone size, or a little less when that's what it takes to fit the columns. */
+  int wideTile(int w,int n){return Math.min(phoneTile(),(wideRoom(w)-(n-1)*gap)/n);}
+  /** The shelf's column for a panel this wide: phone-width on phones; on wide windows just wide enough for its folder columns. */
+  int columnWidth(int w){
+    if(!wide(w))return Math.min(w,Glint.dp(getContext(),COLUMN_DP));
+    int n=columnsFor(w);return Math.min(w,2*gutter+n*wideTile(w,n)+(n-1)*gap);
+  }
+  @Override protected void onMeasure(int ws,int hs){
+    if(column!=null){
+      int full=MeasureSpec.getSize(ws);
+      // In book posture the Library reads on the right-hand page (it's the page after your last), clear of the crease.
+      int[] half=bookHalf(Float.MAX_VALUE,full);int w=half==null?full:half[1]-half[0];
+      LayoutParams lp=(LayoutParams)column.getLayoutParams();lp.width=columnWidth(w);
+      if(half==null){lp.gravity=Gravity.CENTER_HORIZONTAL;lp.leftMargin=0;}
+      else{lp.gravity=Gravity.LEFT;lp.leftMargin=half[0]+Math.max(0,(w-lp.width)/2);}
+      // Resized while open (rotation, unfold, split screen): the same folder tiles regroup for the new width, before
+      // anything is measured, so no frame shows the old rows squeezed or stretched.
+      if(w>0){int n=columnsFor(w);if(n!=columns){columns=n;arrange();}}
+    }
+    super.onMeasure(ws,hs);
+  }
   String folderSig="";int foldersFor=-1;boolean foldersLoaded;
   View[] cells=new View[0];
   boolean listMode;Expanded expanded;Overlay.IconMenu menu;
@@ -48,8 +93,12 @@ final class LibraryPanel extends Overlay {
   LibraryPanel(Context c,Host host){
     super(c);this.host=host;recede=0f;   // Home doesn't recede: it slides away to the left, page-like (HomeActivity.applyFocus)
     setBackgroundColor(0);
-    int gutter=Glint.dp(c,22),gap=Glint.dp(c,22);
-    tileW=Math.max(Glint.dp(c,120),(getResources().getDisplayMetrics().widthPixels-2*gutter-gap)/2);
+    gutter=Glint.dp(c,22);gap=Glint.dp(c,22);
+    // Tiles size from the window (split screen, tablets, folds), never the whole display: on a phone inside a column that
+    // stays phone-width; on a wide window at phone size, with more columns.
+    int window=c instanceof android.app.Activity?((android.app.Activity)c).getWindowManager().getCurrentWindowMetrics().getBounds().width():getResources().getDisplayMetrics().widthPixels;
+    columns=columnsFor(window);
+    tileW=wide(window)?wideTile(window,columns):Math.max(Glint.dp(c,120),(Math.min(window,Glint.dp(c,COLUMN_DP))-2*gutter-gap)/2);
     iconPx=Math.min(Glint.dp(c,60),Math.round(tileW*0.36f));
     miniPx=Math.round(iconPx*0.39f);
 
@@ -101,7 +150,11 @@ final class LibraryPanel extends Overlay {
     list.setAdapter(adapter);
     list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int s){if(s!=SCROLL_STATE_IDLE)hideKeyboard();}public void onScroll(AbsListView v,int f,int n,int t){}});
     field.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int d){}public void onTextChanged(CharSequence s,int a,int b,int d){fill(s.toString());if(s.length()>0&&!listMode)setListMode(true);}public void afterTextChanged(Editable e){}});
-    field.setOnEditorActionListener((v,id,e)->{for(Object o:rows)if(o instanceof SearchPanel.AppMatch){close();host.launch(((SearchPanel.AppMatch)o).app.pkg,null);return true;}return false;});
+    // A hardware Enter reaches this twice (down, then up): launch once, on the down.
+    // Return opens the first real match; a typo match only for one word of six letters or more, as in Search.
+    field.setOnEditorActionListener((v,id,e)->{if(e!=null&&e.getAction()!=KeyEvent.ACTION_DOWN)return true;
+      String typed=SearchIndex.fold(field.getText().toString().trim());boolean longWord=typed.indexOf(' ')<0&&typed.length()>=6;
+      for(Object o:rows)if(o instanceof SearchPanel.AppMatch){SearchPanel.AppMatch m=(SearchPanel.AppMatch)o;if(m.typo&&!longWord)continue;close();host.launch(m.app.pkg,null);return true;}return false;});
     setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets s=in.getInsets(WindowInsets.Type.systemBars());android.graphics.Insets ime=in.getInsets(WindowInsets.Type.ime());
       int headTop=s.top+Glint.dp(c,14),under=headTop+Glint.dp(c,48)+Glint.dp(c,16);int bottom=Math.max(s.bottom,ime.bottom)+Glint.dp(c,24);
       FrameLayout.LayoutParams hl=(FrameLayout.LayoutParams)head.getLayoutParams();hl.topMargin=headTop;head.setLayoutParams(hl);
@@ -121,14 +174,23 @@ final class LibraryPanel extends Overlay {
   // Alphabetical list (search)
   // ============================================================================================
 
+  // A renamed app's old name and the alias destinations land a moment after the index: re-rank a query once.
+  final Runnable reindexed=this::reindexed;
+  void reindexed(){if(isAttachedToWindow()&&!closing&&field.getText().toString().trim().length()>0)fill(field.getText().toString());}
   void fill(String raw){
-    String q=raw.trim().toLowerCase(Locale.US);
+    String q=SearchIndex.fold(raw);
     rows.clear();letters.clear();letterRow.clear();
-    ArrayList<SearchPanel.AppMatch> matches=SearchPanel.appMatches(getContext(),host.apps(),q);
-    if(!q.isEmpty())matches.sort((a,b)->Integer.compare(b.score,a.score));
-    if(q.isEmpty()){
+    ArrayList<SearchPanel.AppMatch> matches=new ArrayList<>();
+    if(!q.isEmpty()){
+      // The same index and order as Search, usage boost included, so a query ranks identically in both places.
+      SearchIndex index=SearchIndex.of(getContext(),host.apps());index.whenReady(reindexed);
+      matches=index.rank(q,new SearchIndex.Boost(host));
+    }else{
+      // The plain list needs no index: the Library is often built mid-drag, and this keeps that frame light.
+      for(Host.App a:host.apps())matches.add(new SearchPanel.AppMatch(a,0,null));
       // Letters first, then everything else in one # bucket at the end, like iPhone.
-      ArrayList<SearchPanel.AppMatch> recent=new ArrayList<>(matches);recent.removeIf(m->host.launches(m.app.pkg)==0);recent.sort((x,y)->Integer.compare(host.launches(y.app.pkg),host.launches(x.app.pkg)));
+      HashMap<String,Integer> used=new HashMap<>();for(SearchPanel.AppMatch m:matches)used.put(m.app.pkg,host.launches(m.app.pkg));   // once per app, not per comparison
+      ArrayList<SearchPanel.AppMatch> recent=new ArrayList<>(matches);recent.removeIf(m->used.get(m.app.pkg)==0);recent.sort((x,y)->Integer.compare(used.get(y.app.pkg),used.get(x.app.pkg)));
       if(!recent.isEmpty()){rows.add("Recent");for(int i=0;i<Math.min(4,recent.size());i++)rows.add(recent.get(i));}
       matches.sort((a,b)->{String x=a.app.name,y=b.app.name;boolean lx=!x.isEmpty()&&Character.isLetter(x.charAt(0)),ly=!y.isEmpty()&&Character.isLetter(y.charAt(0));return lx!=ly?(lx?-1:1):x.compareToIgnoreCase(y);});
     }
@@ -196,18 +258,27 @@ final class LibraryPanel extends Overlay {
     if(sig.equals(folderSig))return;
     folderSig=sig;
     if(expanded!=null)expanded.dismissNow();
-    Context c=getContext();
-    shelf.removeAllViews();
     cells=new View[folders.size()];
-    int gap=Glint.dp(c,22);
-    LinearLayout row=null;
-    for(int i=0;i<folders.size();i++){
-      if(i%2==0){row=new LinearLayout(c);row.setPadding(0,0,0,Glint.dp(c,18));shelf.addView(row,new LinearLayout.LayoutParams(-1,-2));}
-      View cell=cell(folders.get(i));cells[i]=cell;
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(i%2==0)lp.rightMargin=gap/2;else lp.leftMargin=gap/2;
-      row.addView(cell,lp);
+    for(int i=0;i<folders.size();i++)cells[i]=cell(folders.get(i));
+    arrange();
+  }
+
+  /**
+   * Puts the folder cells in rows of {@link #columns}, equal widths with a gap between them, the last row filled out with
+   * blanks. The cells themselves are kept, so regrouping on a resize neither rebuilds the tiles nor reloads their icons.
+   */
+  void arrange(){
+    Context c=getContext();
+    for(int i=0;i<shelf.getChildCount();i++)if(shelf.getChildAt(i) instanceof ViewGroup)((ViewGroup)shelf.getChildAt(i)).removeAllViews();
+    shelf.removeAllViews();
+    int n=columns;LinearLayout row=null;
+    for(int i=0,slots=(cells.length+n-1)/n*n;i<slots;i++){
+      int k=i%n;
+      if(k==0){row=new LinearLayout(c);row.setPadding(0,0,0,Glint.dp(c,18));shelf.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+      boolean blank=i>=cells.length;
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,blank?1:-2,1);if(k>0)lp.leftMargin=gap/2;if(k<n-1)lp.rightMargin=gap/2;
+      row.addView(blank?new View(c):cells[i],lp);
     }
-    if(folders.size()%2==1){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,1,1);lp.leftMargin=gap/2;row.addView(new View(c),lp);}
   }
 
   /** One folder: the glass tile and its name. */
@@ -472,7 +543,8 @@ final class LibraryPanel extends Overlay {
     }
 
     @Override protected void onMeasure(int ws,int hs){
-      int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);int pw=w-2*margin;
+      // On a wide window the panel spans the shelf's column, not the whole window, so it lines up with the folders.
+      int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);int pw=(wide(w)?columnWidth(w):w)-2*margin;
       title.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
       grid.measure(MeasureSpec.makeMeasureSpec(pw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
       int room=h-insetTop()-insetBottom()-title.getMeasuredHeight()-Glint.dp(getContext(),18+40);

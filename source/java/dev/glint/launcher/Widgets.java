@@ -133,7 +133,11 @@ final class Widgets {
 
   /** Widgets are told the stack's real size so they lay out for it. */
   Bundle sizeOptions(){
-    float w=a.getResources().getDisplayMetrics().widthPixels/a.getResources().getDisplayMetrics().density-40,h=178;
+    // The page the stack sits on: the window on a phone, one page of the spread on wide windows.
+    float density=a.getResources().getDisplayMetrics().density;
+    HomePager pager=a instanceof HomeActivity?((HomeActivity)a).pager:null;
+    int page=pager!=null&&pager.slotWidth()>0?pager.slotWidth():a.getWindowManager().getCurrentWindowMetrics().getBounds().width();
+    float w=page/density-40,h=178;
     Bundle b=new Bundle();
     b.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,Math.round(w));b.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,Math.round(w));
     b.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,Math.round(h));b.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,Math.round(h));

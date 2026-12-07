@@ -11,7 +11,7 @@ public class AmbientBackdrop extends View {
  final Runnable tick=new Runnable(){public void run(){if(!running())return;invalidate();postOnAnimation(this);}};
  final BroadcastReceiver power=new BroadcastReceiver(){public void onReceive(Context c,Intent i){active(active);}};
  public AmbientBackdrop(Context c){super(c);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
- void active(boolean on){active=on;motionAllowed=StudioMotion.enabled(getContext());removeCallbacks(tick);if(running())postOnAnimation(tick);invalidate();}
+ void active(boolean on){active=on;motionAllowed=StudioMotion.rich(getContext());removeCallbacks(tick);if(running())postOnAnimation(tick);invalidate();}
  /** Static since Glint 5: an idle screen must not redraw every frame (it held the panel at 120 Hz). */
  boolean running(){return false;}
  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();attached=true;getContext().registerReceiver(power,new IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),Context.RECEIVER_NOT_EXPORTED);active(active);}

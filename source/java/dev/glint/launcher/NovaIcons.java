@@ -37,11 +37,21 @@ final class NovaIcons {
 
   /** The icon for one app at px, in the Glass style. */
   static Bitmap render(Context c,String pkg,String custom,Drawable source,int px){
+    // One bad icon must never take Home down: anything that goes wrong falls back to the app's initial in glass.
+    try{return renderGlass(c,pkg,custom,source,px);}
+    catch(RuntimeException bad){
+      android.util.Log.w("GlintIcons","Glass icon fell back to its initial: "+pkg,bad);
+      Bitmap mask=letter(c,custom!=null?custom:label(c,pkg),px),fitted=fit(mask,px);mask.recycle();
+      Bitmap out=compose(fitted,0,px);fitted.recycle();return out;
+    }
+  }
+  private static Bitmap renderGlass(Context c,String pkg,String custom,Drawable source,int px){
     Bitmap mask=null;int brand=0;
     if(custom!=null){
       String k=key(custom);
       mask=symbol(c,k,px);
-      if(mask==null){try{mask=StudioIcons.art(c,custom,StudioIcons.MONO);}catch(Exception ignored){}}
+      // StudioIcons.art is a shared cache ("callers must not recycle"): work on a copy, which this method owns.
+      if(mask==null){try{Bitmap shared=StudioIcons.art(c,custom,StudioIcons.MONO);if(shared!=null&&!shared.isRecycled())mask=shared.copy(Bitmap.Config.ARGB_8888,false);}catch(Exception ignored){}}
       brand=colour(k);
       if(brand==0)brand=customBrand(c,custom);
     }else if(source!=null){

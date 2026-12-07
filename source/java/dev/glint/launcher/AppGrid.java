@@ -29,7 +29,7 @@ final class AppGrid extends ViewGroup {
   static final class Item{final String name,pkg;Item(String n,String p){name=n;pkg=p;}boolean empty(){return pkg.isEmpty();}static Item gap(){return new Item("","");}}
 
   final Host host;final ArrayList<Item> items=new ArrayList<>();final ArrayList<Tile> tiles=new ArrayList<>();
-  int columns=4,rowPitch,iconPx,maxRows=Integer.MAX_VALUE;boolean editing,wiggling;
+  int columns=4,rowPitch,iconPx,maxRows=Integer.MAX_VALUE;boolean editing,wiggling,labels=true;
   int slop;float downX,downY,downRawX,downRawY;Tile downTile;boolean longPressed;
   final Runnable longPress=this::onLongPress;
   long wiggleStart;
@@ -38,6 +38,13 @@ final class AppGrid extends ViewGroup {
     super(c);this.host=host;setClipChildren(false);setClipToPadding(false);
     slop=ViewConfiguration.get(c).getScaledTouchSlop();
     rowPitch=Glint.dp(c,92);iconPx=Glint.dp(c,60);
+  }
+
+  /** Icon size and whether names show: from the appearance setting, and smaller when rows are tight. */
+  void setIconSize(int px,boolean showLabels){
+    if(px<=0||(px==iconPx&&showLabels==labels))return;
+    iconPx=px;labels=showLabels;
+    if(!items.isEmpty())setItems(new ArrayList<>(items));   // tiles draw their artwork at this size
   }
 
   void setItems(ArrayList<Item> next){
@@ -247,8 +254,9 @@ final class AppGrid extends ViewGroup {
     }
     /** Icon and label sit centred in the row, so rows spread to fill a page keep the same rhythm. */
     void place(){
-      int labelHeight=Math.max(Glint.dp(getContext(),16),label.getLineHeight()+label.getCompoundPaddingTop()+label.getCompoundPaddingBottom());
-      int gap=Math.min(Glint.dp(getContext(),9),Math.max(0,rowPitch-iconPx-labelHeight));
+      label.setVisibility(labels?VISIBLE:GONE);
+      int labelHeight=!labels?0:Math.max(Glint.dp(getContext(),16),label.getLineHeight()+label.getCompoundPaddingTop()+label.getCompoundPaddingBottom());
+      int gap=!labels?0:Math.min(Glint.dp(getContext(),9),Math.max(0,rowPitch-iconPx-labelHeight));
       int top=Math.max(0,(rowPitch-iconPx-labelHeight-gap)/2);
       LayoutParams ip=(LayoutParams)icon.getLayoutParams();LayoutParams lp=(LayoutParams)label.getLayoutParams();LayoutParams bp=(LayoutParams)badge.getLayoutParams();
       lp.height=labelHeight;

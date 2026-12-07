@@ -22,4 +22,9 @@ interface Host {
   void ask(String pkg,String text);
   void web(String query);
   int launches(String pkg);
+  /**
+   * Opens one of Glint's own options; keys are GlintSettingsIndex ids ("reduce_motion", "dock", "undo"...). Until Home
+   * maps a key to its own sheet or row, this opens the place each option lives today.
+   */
+  default void openSetting(String key){if("wallpaper".equals(key))openWallpaper();else openSettings();}
 }

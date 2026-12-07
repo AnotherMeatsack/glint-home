@@ -4,9 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.4.4 for Android](downloads/Glint-1.4.4.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.5 for Android](downloads/Glint-1.5.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
-Version 1.4.4 adds visible app-window motion and Samsung silent-navigation setup. App windows grow over 420 ms and shrink away over 360 ms; Home is already clear underneath. Clear glass, weather tinting and the liquid touch effect remain available on Android 13 and later. Android 12 keeps the translucent fallback.
+Version 1.5 fits every screen: tablets, landscape, split screen and foldables show your same arrangement without moving an icon, and a new Layout & motion sheet previews every change live. Search now finds Glint’s own settings. Clear glass, weather tinting and the liquid touch effect remain available on Android 13 and later; Android 12 keeps the translucent fallback.
 
 See the [release notes and upgrade instructions](RELEASE-NOTES.md).
 
@@ -53,15 +53,21 @@ The optional Mac companion is outside this Android download.
 
 ## Keep your arrangement
 
-To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Choose a photo through Glint to let the glass refract that wallpaper, use the current phone wallpaper, or switch back to Glint Daylight. A selected photo is stored on the phone for rendering. When Android prevents reading an existing wallpaper, glass uses its translucent fallback; choosing the photo through Glint avoids needing broad file access. Other live wallpapers use the fallback.
+To change the wallpaper, hold an empty spot on Home and tap the picture button, or search for **Wallpaper**. Pick **Photo** or **Dynamic** (Glint's moving light). **New Photo** opens an editor: pinch to zoom, drag to place, **Extend** to show the whole picture with the screen filled from its edges, **Look** for Natural, Black & White or Dim, and **Preview** to see your icons over it. Then set it on the Home Screen, the Lock Screen or both. **Edit Photo** reopens it later, framed as you left it. A photo chosen through Glint is stored on the phone so the glass can refract it. A wallpaper set outside Glint, or another app's live wallpaper, gets dark smoked glass instead.
 
-Swipe across icons to turn Home pages, including while editing. To move an icon, hold still on its artwork until it lifts, then drag it between Home and the dock or sideways to reorder the dock. Neighbors make room as you drag. An empty dock accepts apps; a full dock keeps your layout unchanged. Moves are recorded in Settings → Layout & recovery without pop-up bars or drag coaching.
+Swipe across icons to turn Home pages, including while editing. To move an icon, hold still on its artwork until it lifts, then drag it between Home and the dock or sideways to reorder the dock. Neighbors make room as you drag. An empty dock accepts apps; a full dock keeps your layout unchanged. Moves are recorded without pop-up bars or drag coaching: **Undo** and **Redo** sit in the edit bar while you rearrange, and Settings → Undo & backups keeps the history.
 
 Hold any dock icon and choose **Change Dock App** or **Edit Dock**. **Settings → Dock apps** also lets you add, replace, remove and reorder up to five apps. Dock edits persist across restarts and support layout Undo and Redo. Removing every dock app leaves the dock empty; Reset dock restores the defaults.
 
 **Settings → Icon pack** lists installed ADW / Nova-compatible packs. Standard `appfilter.xml` mappings and daily calendar icons are supported. Pack artwork appears on Home, the dock, Search and the App Library; unmatched apps retain Glint icons and individual photo icons take priority. Dynamic clock layers and pack-generated fallback masks are not applied. Glint icons restores the built-in appearance.
 
-Hold an empty spot on Home and open **Settings → Layout & recovery**. Undo or redo recent arrangements, or save a Home backup in Files. Restoring a backup shows a confirmation and keeps your previous arrangement in Undo. Backups include pages, folders, dock and app labels; widget connections, custom icon images, accounts and app data are separate. **Touch feedback** in Settings offers Off, Subtle (the default) and Standard, and honors Android’s touch-feedback setting.
+Hold an empty spot on Home and open **Settings → Undo & backups**. Undo or redo recent arrangements, or save a Home backup in Files. Restoring a backup shows a confirmation and keeps your previous arrangement in Undo. Backups include pages, folders, dock and app labels; widget connections, custom icon images, accounts and app data are separate.
+
+**Settings → Layout & motion** changes theme, icon style, icon size, names under icons, rows, motion, how apps open and touch feedback, with your Home live behind the sheet. **Cancel** (or any way of closing it except **Done**) puts everything back. Touch feedback offers Off, Subtle (the default) and Standard and honors Android’s touch-feedback setting; opening apps and returning Home are always silent.
+
+## Tablets, landscape and foldables
+
+On screens 600 dp and wider, Home shows one page centred at a readable width, or two pages side by side when each still gets a phone’s width. Rotation, split screen, folding and display-size changes resize icons and rows in place; they never move an icon to another page or change your saved layout. On foldables that report their fold through Android’s window extensions, the gap between two pages sits on the fold, book posture leans the pages slightly with a shade at the spine, and tabletop posture shows the time and Now Playing above the fold with Play and the dock below.
 
 ## Silent navigation on Samsung
 
@@ -83,7 +89,7 @@ On macOS, run `shasum -a 256 -c SHA256SUMS` from the extracted kit. On Linux use
 
 For a gesture problem, include the phone model, Android version, system font size, refresh rate, and the exact movement that failed. A short recording of a test layout helps. Check recordings for notifications or other private content before sharing them.
 
-For geometry, motion and isolated layout-recovery regression checks, run `bash source/tests/check-library.sh emulator-5554` after building. Substitute your disposable emulator’s serial. The test compares the rendered folder silhouette against a scaled app icon and exercises a slow, reversible entrance. If you have an earlier private-preview APK of the public edition, Android may prompt you to choose your Home app again after upgrading. Re-enable any optional Glint services you used in that preview.
+For geometry, motion and isolated layout-recovery regression checks, run `bash source/tests/check-library.sh emulator-5554` after building. `bash source/tests/check-adaptive.sh emulator-5554` checks resizing, rotation, recreation and forced folds against your saved layout, and the Layout & motion sheet. Substitute your disposable emulator’s serial. The test compares the rendered folder silhouette against a scaled app icon and exercises a slow, reversible entrance. If you have an earlier private-preview APK of the public edition, Android may prompt you to choose your Home app again after upgrading. Re-enable any optional Glint services you used in that preview.
 
 For the clear-glass shader, touch cancellation, public defaults and synthetic wallpaper check, run `bash source/tests/check-glass.sh emulator-5554` after building. This check changes only the disposable emulator’s wallpaper and saves Home and Library screenshots in the test app’s external files.
 

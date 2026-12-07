@@ -13,6 +13,19 @@ import java.util.ArrayList;
  * Home's rack focus, so the two always move together, including while a finger drags.
  */
 abstract class Overlay extends FrameLayout {
+  /**
+   * In book posture, the fold's band in window pixels (null otherwise). Modal surfaces sit in one half of the book
+   * instead of across the crease: a folder in the half it was opened from, other panels in the half they choose.
+   */
+  static android.graphics.Rect bookFold;
+  /** The half of the book containing {@code windowX}, in this view's own coordinates ({left, right}), or null. */
+  int[] bookHalf(float windowX,int width){
+    android.graphics.Rect f=bookFold;if(f==null||width<=0)return null;
+    int[] at=new int[2];getLocationInWindow(at);
+    int foldL=f.left-at[0],foldR=f.right-at[0],m=Glint.dp(getContext(),12);
+    if(foldL<=m||foldR>=width-m)return null;
+    return windowX<f.centerX()?new int[]{0,foldL}:new int[]{foldR,width};
+  }
   interface Depth{void depth(Overlay o,float progress);}
   final Spring progress;float p;Depth depth;Runnable onClosed;boolean closing;
   float recede=1f;   // how far Home recedes when fully open (1 = full rack focus)
@@ -78,9 +91,17 @@ abstract class Overlay extends FrameLayout {
       LayoutParams pp=new LayoutParams(-1,-2,Gravity.BOTTOM);pp.leftMargin=pp.rightMargin=pp.bottomMargin=Glint.dp(c,8);addView(panel,pp);
       setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets s=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());content.setPadding(content.getPaddingLeft(),content.getPaddingTop(),content.getPaddingRight(),Glint.dp(c,20)+Math.max(0,s.bottom-Glint.dp(c,8)));LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.topMargin=s.top+Glint.dp(c,62);panel.setLayoutParams(lp);return in;});
     }
+    /** On a wide window (tablet, unfolded) a sheet keeps a readable width, centred, instead of stretching edge to edge. */
+    @Override protected void onMeasure(int ws,int hs){
+      int w=MeasureSpec.getSize(ws),max=Glint.dp(getContext(),600);
+      LayoutParams lp=(LayoutParams)panel.getLayoutParams();
+      int want=w>max+Glint.dp(getContext(),16)?max:-1;
+      if(lp.width!=want){lp.width=want;lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;}
+      super.onMeasure(ws,hs);
+    }
     @Override void apply(float v){
       scrim.setAlpha(Math.max(0,Math.min(1,v)));
-      float h=panel.getHeight()>0?panel.getHeight():getResources().getDisplayMetrics().heightPixels*0.6f;
+      float h=panel.getHeight()>0?panel.getHeight():getHeight()>0?getHeight()*0.6f:getResources().getDisplayMetrics().heightPixels*0.6f;
       panel.setTranslationY((1-v)*(h+Glint.dp(getContext(),24)));
     }
     @Override float[] openPreset(){return new float[]{0.42f,0.88f};}
@@ -129,11 +150,14 @@ abstract class Overlay extends FrameLayout {
         TextView t=Glint.text(c,a.label,15.5f,450,a.destructive?Glint.ALERT:Glint.INK);t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         if(a.icon!=null){ImageView iv=new ImageView(c);iv.setImageDrawable(a.icon);row.addView(iv,new LinearLayout.LayoutParams(Glint.dp(c,20),Glint.dp(c,20)));}
         row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22FFFFFF),null,new ColorDrawable(Color.WHITE)));
-        row.setOnClickListener(v->{if(closing)return;Haptics.confirm(v);close();new android.os.Handler(android.os.Looper.getMainLooper()).post(a.run);});
+        // Silent and immediate, like every other launch from Home: no confirm buzz, no frame's wait before the shortcut opens.
+        row.setOnClickListener(v->{if(closing)return;close();a.run.run();});
         row.setContentDescription(a.label);
         card.addView(row,new LinearLayout.LayoutParams(-1,-2));
       }
+      // The window's own height above the navigation bar (split screen, a fold, a tablet on its side), not the display's.
       int screenH=c.getResources().getDisplayMetrics().heightPixels;
+      try{WindowMetrics m=c.getSystemService(WindowManager.class).getCurrentWindowMetrics();screenH=m.getBounds().height()-m.getWindowInsets().getInsets(WindowInsets.Type.systemBars()).bottom;}catch(Throwable ignored){}
       above=anchor.bottom+Glint.dp(c,48)*Math.min(6,actions.size())+Glint.dp(c,40)>screenH;
       addView(card,new LayoutParams(Glint.dp(c,250),-2));
     }
@@ -171,21 +195,27 @@ abstract class Overlay extends FrameLayout {
       addView(panel,new LayoutParams(-1,-1));
     }
     @Override protected void onMeasure(int ws,int hs){
-      int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);int pw=iphone?Math.round(w*0.78f):w-Glint.dp(getContext(),40);
-      title.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
+      int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
+      // In book posture the folder opens in the half it came from, never across the crease.
+      int[] half=bookHalf(from.centerX(),w);int room=half==null?w:half[1]-half[0];
+      int pw=iphone?Math.round(room*0.78f):room-Glint.dp(getContext(),40);
+      pw=Math.min(pw,Glint.dp(getContext(),iphone?440:600));   // a folder stays a folder on a wide screen
+      title.measure(MeasureSpec.makeMeasureSpec(room,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));
       // As tall as its contents, never taller than the room between the status bar and the gesture bar.
       body.measure(MeasureSpec.makeMeasureSpec(pw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
       android.view.WindowInsets in=getRootWindowInsets();int top=in==null?Glint.dp(getContext(),34):in.getInsets(android.view.WindowInsets.Type.systemBars()).top,bottom=in==null?Glint.dp(getContext(),16):in.getInsets(android.view.WindowInsets.Type.systemBars()).bottom;
-      int room=h-top-bottom-title.getMeasuredHeight()-Glint.dp(getContext(),18+48);
-      int ph=Math.min(iphone?Math.max(body.getMeasuredHeight(),pw):body.getMeasuredHeight(),room);   // iPhone's folder is a square page
+      int roomH=h-top-bottom-title.getMeasuredHeight()-Glint.dp(getContext(),18+48);
+      int ph=Math.min(iphone?Math.max(body.getMeasuredHeight(),pw):body.getMeasuredHeight(),roomH);   // iPhone's folder is a square page
       panel.measure(MeasureSpec.makeMeasureSpec(pw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(ph,MeasureSpec.EXACTLY));
       setMeasuredDimension(w,h);
     }
     @Override protected void onLayout(boolean ch,int l,int t,int r,int b){
-      int w=r-l,h=b-t;int pw=panel.getMeasuredWidth(),ph=panel.getMeasuredHeight();int x=(w-pw)/2,y=(h-ph)/2+Glint.dp(getContext(),20);
+      int w=r-l,h=b-t;int pw=panel.getMeasuredWidth(),ph=panel.getMeasuredHeight();
+      int[] half=bookHalf(from.centerX(),w);int left=half==null?0:half[0],right=half==null?w:half[1];
+      int x=left+(right-left-pw)/2,y=(h-ph)/2+Glint.dp(getContext(),20);
       panel.layout(x,y,x+pw,y+ph);
-      if(iphone)title.layout(x+Glint.dp(getContext(),6),y-title.getMeasuredHeight()-Glint.dp(getContext(),22),w-x,y-Glint.dp(getContext(),22));
-      else title.layout(0,y-title.getMeasuredHeight()-Glint.dp(getContext(),18),w,y-Glint.dp(getContext(),18));
+      if(iphone)title.layout(x+Glint.dp(getContext(),6),y-title.getMeasuredHeight()-Glint.dp(getContext(),22),right-(x-left),y-Glint.dp(getContext(),22));
+      else title.layout(left,y-title.getMeasuredHeight()-Glint.dp(getContext(),18),right,y-Glint.dp(getContext(),18));
       title.setPivotX(0);title.setPivotY(title.getHeight());
       int[] me=new int[2];getLocationOnScreen(me);
       panel.setPivotX(from.centerX()-me[0]-x);panel.setPivotY(from.centerY()-me[1]-y);

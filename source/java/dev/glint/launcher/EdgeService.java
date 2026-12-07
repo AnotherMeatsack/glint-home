@@ -652,7 +652,7 @@ public class EdgeService extends AccessibilityService implements LiveHub.Listene
       g.configure(screenW,screenH,radii,camX,camY);
       WindowManager.LayoutParams lp=overlay(screenW,screenH,WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
       lp.setTitle("Glint Edge glow");
-      boolean motion=StudioMotion.enabled(this);
+      boolean motion=StudioMotion.rich(this);
       if(motion)lp.preferredRefreshRate=EdgeGlow.highestRate(getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY));
       if(!add(g,lp))return;
       glow=g;
@@ -682,10 +682,10 @@ public class EdgeService extends AccessibilityService implements LiveHub.Listene
           noteUntil=0;noteShown=null;noteContent=null;break;
         }
         case EdgeIsland.MEDIA:{
-          LiveHub.Media m=(LiveHub.Media)c.payload;if(m==null||m.controller==null)break;
-          MediaController.TransportControls t=m.controller.getTransportControls();
-          if(control==null&&c.expanded&&!keyguard){PendingIntent pi=m.controller.getSessionActivity();if(pi!=null)hub.fire(pi,null);mediaExpandedUntil=0;Haptics.tick(island);break;}
-          if("prev".equals(control))t.skipToPrevious();else if("next".equals(control))t.skipToNext();else if(m.playing)t.pause();else t.play();
+          LiveHub.Media m=(LiveHub.Media)c.payload;if(m==null)break;
+          // Opening the player is a launch: silent. Transport taps change state in place and confirm.
+          if(control==null&&c.expanded&&!keyguard){if(m.sessionActivity!=null)hub.fire(m.sessionActivity,null);mediaExpandedUntil=0;break;}
+          if("prev".equals(control))hub.previous();else if("next".equals(control))hub.next();else if(m.playing)hub.pause();else hub.play();
           if(c.expanded)mediaExpandedUntil=now+8000;
           Haptics.confirm(island);break;
         }

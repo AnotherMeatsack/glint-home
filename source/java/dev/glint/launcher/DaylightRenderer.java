@@ -165,7 +165,7 @@ final class DaylightRenderer {
     if(w<=0||h<=0||l==null){c.drawColor(Color.BLACK);return;}
     if(Build.VERSION.SDK_INT>=33&&c.isHardwareAccelerated()&&!shaderFailed){
       try{
-        if(shader==null)shader=new RuntimeShader(SHADER);
+        if(shader==null)shader=program();
         configure(shader,w,h,l,tiltX,tiltY,reveal,seed);
         shader.setFloatUniform("grain",(frames++&1023)*1.37f);
         paint.setShader(shader);
@@ -190,6 +190,19 @@ final class DaylightRenderer {
     drawStill(c,w,h,l,tiltX,tiltY,reveal,seed);
   }
 
+  private static RuntimeShader program;
+  /**
+   * The one compiled Daylight program in this process. The in-window light, the glass (which evaluates it behind every
+   * pane) and the wallpaper all record from it: a draw keeps a copy of the uniforms it was recorded with, so sharing
+   * never mixes their values, and the SkSL is compiled once instead of once per user.
+   */
+  static RuntimeShader program(){
+    if(program==null){long t0=System.nanoTime();program=new RuntimeShader(SHADER);LiquidGlass.perfCompile("daylight",t0);}
+    return program;
+  }
+  // setColorUniform allocates a Color and a float[] per call, so the palette is set only when it changes.
+  private static RuntimeShader coloured;private static int cKey,cFill,cShadow,cAccent;
+
   /** Sets every uniform of a Daylight shader; Liquid Glass uses this to evaluate the same light behind the glass. */
   static void configure(RuntimeShader s,int w,int h,SunLight.Light l,float tiltX,float tiltY,float reveal,float seed){
     s.setFloatUniform("resolution",w,h);
@@ -198,10 +211,13 @@ final class DaylightRenderer {
     s.setFloatUniform("seed",seed%10000f);
     s.setFloatUniform("grain",0f);
     s.setFloatUniform("exposure",l.exposure);
-    s.setColorUniform("keyColor",l.key);
-    s.setColorUniform("fillColor",l.fill);
-    s.setColorUniform("shadowColor",l.shadow);
-    s.setColorUniform("accentColor",l.accent);
+    if(s!=coloured||cKey!=l.key||cFill!=l.fill||cShadow!=l.shadow||cAccent!=l.accent){
+      s.setColorUniform("keyColor",l.key);
+      s.setColorUniform("fillColor",l.fill);
+      s.setColorUniform("shadowColor",l.shadow);
+      s.setColorUniform("accentColor",l.accent);
+      coloured=s;cKey=l.key;cFill=l.fill;cShadow=l.shadow;cAccent=l.accent;
+    }
     s.setFloatUniform("cloud",wCloud);s.setFloatUniform("rain",wRain);s.setFloatUniform("snow",wSnow);
     s.setFloatUniform("fog",wFog);s.setFloatUniform("storm",wStorm);s.setFloatUniform("clock",clock);s.setFloatUniform("elev",l.elevation);
   }
@@ -216,7 +232,7 @@ final class DaylightRenderer {
   static boolean animatedWeather(){return wRain>0.01f||wSnow>0.01f||wStorm>0.01f||wCloud>0.5f;}
   static void tickClock(){clock=(android.os.SystemClock.uptimeMillis()%3_600_000L)/1000f;}
   static boolean halfRes=true;   // tests compare full and half resolution
-  void release(){shader=null;paint.setShader(null);if(half!=null){half.discardDisplayList();half=null;}if(still!=null){still.recycle();still=null;}}
+  void release(){shader=null;paint.setShader(null);if(half!=null){half.discardDisplayList();half=null;}if(still!=null){still.recycle();still=null;}}   // the shared program stays compiled
 
   // ---- Software fallback: the same math, rendered once per light into a small dithered bitmap ----
   // Reveal becomes paint alpha and tilt becomes a translation, so animation frames stay cheap.
@@ -304,21 +320,33 @@ final class DaylightRenderer {
   static int scale(int c,float f){return Color.rgb(Math.round(Color.red(c)*f),Math.round(Color.green(c)*f),Math.round(Color.blue(c)*f));}
 
   /** Reduced Motion, battery saver, or animations switched off in Developer options. */
-  static boolean motionAllowed(Context c){
+  static boolean motionAllowed(Context c){return motionAllowed(c,true);}
+  /**
+   * {@code otherProcess}: the wallpaper's process must re-read the launcher's preferences file (MODE_MULTI_PROCESS stats
+   * it on every call); the launcher's own process already sees its writes.
+   */
+  static boolean motionAllowed(Context c,boolean otherProcess){
     float scale=Settings.Global.getFloat(c.getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1f);
     PowerManager pm=c.getSystemService(PowerManager.class);
-    return scale!=0f&&!(pm!=null&&pm.isPowerSaveMode())&&!c.getSharedPreferences("appearance",Context.MODE_MULTI_PROCESS).getBoolean("reduce_motion",false);
+    return scale!=0f&&!(pm!=null&&pm.isPowerSaveMode())&&!c.getSharedPreferences("appearance",otherProcess?Context.MODE_MULTI_PROCESS:0).getBoolean("reduce_motion",false);
   }
 
   /**
-   * Shared driver for the wallpaper engine and the in-window view: the exposure ramp, the tilt sensor
-   * (low-passed, slowly re-centred, deadbanded), the once-a-minute sun tick and the 120 Hz request.
-   * Everything runs on the main thread. Nothing ticks while idle.
+   * The driver of a Daylight light: the exposure ramp, the tilt sensor (low-passed, slowly re-centred, deadbanded), the
+   * once-a-minute sun tick and the 120 Hz request. Everything runs on the main thread. Nothing ticks while idle.
+   *
+   * The wallpaper engine owns one ({@link #Motion(Context,Host)}). In the launcher's own process, Home's in-window light
+   * and Home's glass {@link #follow follow} one shared driver: one sensor listener instead of two, and the light behind
+   * the glass can never drift from the light around it, because both read the same tilt, reveal and clock.
    */
   static final class Motion implements SensorEventListener,Choreographer.FrameCallback {
     interface Host{void frame();void fast(boolean on);void minute();}
     static final long REVEAL_NS=900_000_000L;
-    static final float BLOOM_FROM=0.55f,DEADBAND=0.02f,TILT_GAIN=2.6f;
+    // The light follows a tilt only once it has moved DEADBAND (after TILT_GAIN: about 0.8 degrees of phone, under 2 px
+    // of light), then settles to within REST and the loop stops. Hand tremor alone no longer re-shades every glass.
+    static final float BLOOM_FROM=0.55f,DEADBAND=0.035f,REST=0.01f,TILT_GAIN=2.6f;
+    // SENSOR_DELAY_GAME. The light eases toward the sensor every frame, so 50 samples a second move it as smoothly as 120.
+    static final int SENSOR_US=20_000;
 
     final boolean animateWeather;boolean allowed,waitingForWeather;
     final Context context;final Host host;final Handler handler=new Handler(Looper.getMainLooper());
@@ -326,72 +354,130 @@ final class DaylightRenderer {
     float tiltX,tiltY,reveal=1f;
     private float targetX,targetY,drawnX,drawnY,gx,gy,baseX,baseY,revealFrom;
     private long revealStart=-1,lastSensor,lastFrame;
-    private boolean active,listening,looping,watching,primed,released,fastNow;private long lastAmbient;
+    private boolean active,listening,looping,watching,primed,released,fastNow,following,concealed;private long lastAmbient;
+    // A follower reads its driver's light; a shared driver hands each frame to the followers that are showing.
+    private final Motion driver;private final java.util.ArrayList<java.lang.ref.WeakReference<Motion>> members;
+    private float shownX,shownY,shownReveal=1f;
+    private static Motion home;
+
     private final WeatherFeed.Listener weatherListener=n->onWeather();
-    private void onWeather(){if(active){host.frame();if(allowed)startLoop();}}
+    private void onWeather(){if(active){emit(false);if(allowed)startLoop();}}
 
     private final BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
       String a=i.getAction();
-      if(Intent.ACTION_TIME_CHANGED.equals(a)||Intent.ACTION_TIMEZONE_CHANGED.equals(a))host.minute();else update();
+      if(Intent.ACTION_TIME_CHANGED.equals(a)||Intent.ACTION_TIMEZONE_CHANGED.equals(a)){SunLight.forget();emitMinute();}else update();
     }};
     private final SharedPreferences prefs;
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener=(p,k)->{if("reduce_motion".equals(k))update();};
     private final ContentObserver scaleObserver;
-    private final Runnable minute=new Runnable(){@Override public void run(){if(!active)return;host.minute();scheduleMinute();}};
+    private final Runnable minute=new Runnable(){@Override public void run(){if(!active)return;emitMinute();scheduleMinute();}};
     private final Runnable sleepSafety=()->{if(active&&reveal<1f&&revealStart<0)reveal();};
+    // Registering the receiver, observer and sensor are binder calls: they wait until the first frame back is out.
+    private final Runnable attach=()->{if(active){watch();update();}};
+    private final Choreographer.FrameCallback afterFrame=t->handler.post(attach);
+    private boolean allowed(){return motionAllowed(context,members==null);}
 
     Motion(Context c,Host host){this(c,host,true);}
-    Motion(Context c,Host host,boolean animateWeather){
-      context=c;this.host=host;this.animateWeather=animateWeather;
+    Motion(Context c,Host host,boolean animateWeather){this(c,host,animateWeather,null);}
+    private Motion(Context c,Host host,boolean animateWeather,Motion driver){
+      context=c;this.host=host;this.animateWeather=animateWeather;this.driver=driver;
+      members=host==null?new java.util.ArrayList<>():null;
+      if(driver!=null){sensors=null;rotation=null;prefs=null;scaleObserver=null;return;}
       sensors=c.getSystemService(SensorManager.class);
       rotation=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
       prefs=c.getSharedPreferences("appearance",0);
       scaleObserver=new ContentObserver(handler){@Override public void onChange(boolean self){update();}};
     }
 
+    /**
+     * A light that follows this process's shared driver (Home's in-window light and Home's glass). Main thread only.
+     * The driver keeps followers weakly; each owner keeps its own follower.
+     */
+    static Motion follow(Context c,Host host,boolean animateWeather){
+      if(home==null)home=new Motion(c.getApplicationContext(),null,true,null);
+      Motion m=new Motion(c,host,animateWeather,home);
+      home.members.add(new java.lang.ref.WeakReference<>(m));
+      return m;
+    }
+
     /** Visible and allowed to listen. Sensors, minute tick and receivers exist only while active. */
     void setActive(boolean on){
       if(released)on=false;
+      if(driver!=null){
+        if(on==active){if(on)driver.update();return;}
+        active=on;
+        if(!on&&fastNow){fastNow=false;host.fast(false);}
+        driver.refresh();
+        // Joining picks up the light as it is now (a finished bloom, the current tilt) in the same frame: never a ramp.
+        if(on){copy();if(shownX!=tiltX||shownY!=tiltY||shownReveal!=reveal)show();if(driver.fastNow){fastNow=true;host.fast(true);}}
+        return;
+      }
       if(on==active){if(on)update();return;}
       active=on;
       if(on){
-        if(!watching){
-          IntentFilter f=new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-          f.addAction(Intent.ACTION_TIME_CHANGED);f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-          context.registerReceiver(receiver,f,Context.RECEIVER_NOT_EXPORTED);
-          prefs.registerOnSharedPreferenceChangeListener(prefsListener);
-          context.getContentResolver().registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),false,scaleObserver);
-          WeatherFeed.listen(weatherListener);DaylightRenderer.weather(WeatherFeed.get(context));
-          watching=true;
-        }
-        update();scheduleMinute();
+        DaylightRenderer.weather(WeatherFeed.get(context));   // in memory once parsed: the first frame shows today's sky
+        update();scheduleMinute();   // settles the light now if motion is off; the sensor itself waits for attach
         if(reveal<1f)reveal();
+        Choreographer.getInstance().postFrameCallback(afterFrame);
       }else{
+        Choreographer.getInstance().removeFrameCallback(afterFrame);handler.removeCallbacks(attach);
         unwatch();listen(false);
         handler.removeCallbacks(minute);handler.removeCallbacks(sleepSafety);
-        stopLoop();revealStart=-1;
-        tiltX=tiltY=targetX=targetY=drawnX=drawnY=0;primed=false;
+        stopLoop();following=false;primed=false;
+        // Leaving finishes any bloom, so a return is lit at once instead of blooming again from 0.55. Tilt is kept (and
+        // the sensor re-primes around it) so the light neither jumps nor re-settles when it comes back. Only a light
+        // concealed for sleep stays dark, so the next wake still develops.
+        revealStart=-1;if(!concealed)reveal=1f;
       }
+    }
+    /** Shared driver: active while any follower is. */
+    private void refresh(){
+      boolean any=false;
+      for(int i=members.size()-1;i>=0;i--){Motion m=members.get(i).get();if(m==null){members.remove(i);continue;}if(m.active)any=true;}
+      setActive(any);
     }
 
     /** Wake, unlock or launcher request: develop from dark after sleep; a gentle bloom if already lit. */
     void reveal(){
+      if(driver!=null){driver.reveal();return;}
       if(released)return;
-      if(!motionAllowed(context)){boolean change=reveal<1f;reveal=1f;revealStart=-1;if(change)host.frame();return;}
+      if(!allowed()){boolean change=reveal<1f;reveal=1f;revealStart=-1;concealed=false;if(change)emit(true);return;}
       if(revealStart>=0||!active)return;   // already developing; or it develops when it becomes visible
-      revealFrom=Math.min(reveal,BLOOM_FROM);reveal=revealFrom;revealStart=0;
-      host.frame();startLoop();
+      revealFrom=Math.min(reveal,BLOOM_FROM);reveal=revealFrom;revealStart=0;concealed=false;
+      emit(true);startLoop();
     }
 
-    /** Going to sleep: draw the undeveloped frame now, so the next wake starts dark instead of flashing. */
+    /**
+     * Going to sleep: draw the undeveloped frame now, so the next wake starts dark instead of flashing. The caller decides
+     * whether this light was the one on screen (GlintWallpaper); a later return that isn't a wake calls {@link #lit()}.
+     */
     void conceal(){
-      if(released||!motionAllowed(context))return;
-      revealStart=-1;reveal=0f;host.frame();
+      if(driver!=null){driver.conceal();return;}
+      if(released||!allowed())return;
+      revealStart=-1;reveal=0f;concealed=true;emit(true);
       handler.removeCallbacks(sleepSafety);handler.postDelayed(sleepSafety,2500);
+    }
+
+    /** Shown again without a wake or an unlock (back from an app): the light is fully developed at once. */
+    void lit(){
+      if(driver!=null){driver.lit();return;}
+      if(reveal>=1f&&revealStart<0&&!concealed)return;
+      reveal=1f;revealStart=-1;concealed=false;handler.removeCallbacks(sleepSafety);
+      if(active)emit(true);
     }
 
     void release(){setActive(false);released=true;}
 
+    private void watch(){
+      if(watching)return;
+      IntentFilter f=new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+      f.addAction(Intent.ACTION_TIME_CHANGED);f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+      context.registerReceiver(receiver,f,Context.RECEIVER_NOT_EXPORTED);
+      prefs.registerOnSharedPreferenceChangeListener(prefsListener);
+      context.getContentResolver().registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),false,scaleObserver);
+      WeatherFeed.listen(weatherListener);
+      watching=true;
+    }
     private void unwatch(){
       if(!watching)return;watching=false;
       try{context.unregisterReceiver(receiver);}catch(IllegalArgumentException ignored){}
@@ -402,20 +488,20 @@ final class DaylightRenderer {
 
     /** Re-reads Reduced Motion / battery saver; parks the light and finishes any ramp when motion is off. */
     private void update(){
-      allowed=active&&motionAllowed(context);
-      listen(allowed);
-      if(allowed&&animateWeather&&animatedWeather()&&!looping)startLoop();
+      allowed=active&&allowed();
+      listen(allowed&&watching);
+      if(allowed&&weatherShown()&&animatedWeather()&&!looping)startLoop();
       if(!allowed&&active){
         boolean change=reveal<1f||tiltX!=0||tiltY!=0;
-        reveal=1f;revealStart=-1;tiltX=tiltY=targetX=targetY=drawnX=drawnY=0;
-        stopLoop();if(change)host.frame();
+        reveal=1f;revealStart=-1;concealed=false;tiltX=tiltY=targetX=targetY=drawnX=drawnY=0;following=false;
+        stopLoop();if(change)emit(true);
       }
     }
 
     private void listen(boolean on){
       if(rotation==null||on==listening)return;
       listening=on;
-      if(on){primed=false;sensors.registerListener(this,rotation,8_333,handler);/* one sample per 120 Hz frame */}
+      if(on){primed=false;sensors.registerListener(this,rotation,SENSOR_US,handler);}
       else sensors.unregisterListener(this);
     }
 
@@ -424,18 +510,45 @@ final class DaylightRenderer {
       handler.postDelayed(minute,60_000-System.currentTimeMillis()%60_000+250);
     }
 
+    // ---- Handing frames to the host, or to every follower that's showing ----
+    /** A follower takes its driver's light. */
+    private void copy(){tiltX=driver.tiltX;tiltY=driver.tiltY;reveal=driver.reveal;}
+    private void show(){shownX=tiltX;shownY=tiltY;shownReveal=reveal;host.frame();}
+    /** {@code light}: tilt or reveal moved (every follower redraws); otherwise only the weather moved (glass keeps still). */
+    private void emit(boolean light){
+      LiquidGlass.lightFrames++;
+      if(members==null){host.frame();return;}
+      for(int i=members.size()-1;i>=0;i--){
+        Motion m=members.get(i).get();if(m==null){members.remove(i);continue;}
+        if(m.active&&(light||m.animateWeather)){m.copy();m.show();}
+      }
+    }
+    private void emitMinute(){
+      if(members==null){host.minute();return;}
+      for(int i=members.size()-1;i>=0;i--){Motion m=members.get(i).get();if(m!=null&&m.active)m.host.minute();}
+    }
+    /** Whether anything showing this light animates weather (the glass doesn't; the in-window light and wallpaper do). */
+    private boolean weatherShown(){
+      if(members==null)return animateWeather;
+      for(int i=members.size()-1;i>=0;i--){Motion m=members.get(i).get();if(m!=null&&m.active&&m.animateWeather)return true;}
+      return false;
+    }
+
     @Override public void onSensorChanged(SensorEvent e){
       if(!active)return;
+      LiquidGlass.sensorEvents++;LiquidGlass.perf();
       SensorManager.getRotationMatrixFromVector(matrix,e.values);
       float x=matrix[6],y=matrix[7];    // world "up" seen in device axes
       float dt=lastSensor==0?0.02f:clamp((e.timestamp-lastSensor)/1e9f,0.001f,0.2f);lastSensor=e.timestamp;
-      if(!primed){gx=baseX=x;gy=baseY=y;primed=true;return;}
+      // Prime around the light as it was last drawn: however the phone moved while away, coming back neither jumps
+      // the light nor eases it anywhere. The slow re-centre below brings it home from there.
+      if(!primed){gx=x;gy=y;baseX=x+tiltX/TILT_GAIN;baseY=y-tiltY/TILT_GAIN;targetX=drawnX=tiltX;targetY=drawnY=tiltY;primed=true;return;}
       float lp=1f-(float)Math.exp(-dt/0.08f),rc=1f-(float)Math.exp(-dt/2.5f);
       gx+=(x-gx)*lp;gy+=(y-gy)*lp;
       baseX+=(gx-baseX)*rc;baseY+=(gy-baseY)*rc;     // slowly re-centre on however the phone is held
       targetX=clamp(-(gx-baseX)*TILT_GAIN,-1,1);
       targetY=clamp((gy-baseY)*TILT_GAIN,-1,1);
-      if(Math.abs(targetX-drawnX)>DEADBAND||Math.abs(targetY-drawnY)>DEADBAND)startLoop();
+      if(!following&&(Math.abs(targetX-drawnX)>DEADBAND||Math.abs(targetY-drawnY)>DEADBAND)){following=true;startLoop();}
     }
     @Override public void onAccuracyChanged(Sensor s,int a){}
 
@@ -451,7 +564,11 @@ final class DaylightRenderer {
       looping=false;waitingForWeather=false;Choreographer.getInstance().removeFrameCallback(this);fast(false);
     }
     /** 120 Hz only for tilt and reveal; weather alone runs at a calm 30 frames a second. */
-    private void fast(boolean on){if(on!=fastNow){fastNow=on;host.fast(on);}}
+    private void fast(boolean on){
+      if(on==fastNow)return;fastNow=on;
+      if(members==null){host.fast(on);return;}
+      for(int i=members.size()-1;i>=0;i--){Motion m=members.get(i).get();if(m!=null&&m.active&&m.fastNow!=on){m.fastNow=on;m.host.fast(on);}}
+    }
 
     @Override public void doFrame(long now){
       if(!looping)return;
@@ -465,16 +582,21 @@ final class DaylightRenderer {
         reveal=revealFrom+(1-revealFrom)*ease;draw=true;
         if(t>=1){reveal=1f;revealStart=-1;}else more=true;
       }
-      float k=1f-(float)Math.exp(-dt/0.12f);
-      tiltX+=(targetX-tiltX)*k;tiltY+=(targetY-tiltY)*k;
-      if(Math.abs(targetX-tiltX)>0.002f||Math.abs(targetY-tiltY)>0.002f)more=true;else{tiltX=targetX;tiltY=targetY;}
-      if(Math.abs(tiltX-drawnX)>0.004f||Math.abs(tiltY-drawnY)>0.004f)draw=true;
+      // The light eases toward the tilt only while following one past the deadband, and stops within REST of it; so a
+      // loop running for the reveal or for rain never turns sensor noise into glass re-shades.
+      if(following){
+        float k=1f-(float)Math.exp(-dt/0.12f);
+        tiltX+=(targetX-tiltX)*k;tiltY+=(targetY-tiltY)*k;
+        if(Math.abs(targetX-tiltX)>REST||Math.abs(targetY-tiltY)>REST)more=true;else following=false;
+      }
+      boolean light=draw||Math.abs(tiltX-drawnX)>0.004f||Math.abs(tiltY-drawnY)>0.004f;
+      draw=light;
       fast(more||draw);
       // Sensor noise below the visible tilt threshold must not promote slow cloud drift to display rate.
-      boolean ambient=animateWeather&&animatedWeather();
+      boolean ambient=weatherShown()&&animatedWeather();
       long every=wRain>0.01f||wSnow>0.01f||wStorm>0.01f?33_000_000L:50_000_000L;
       if(ambient&&now-lastAmbient>=every){lastAmbient=now;draw=true;}
-      if(draw){drawnX=tiltX;drawnY=tiltY;tickClock();host.frame();}
+      if(draw){if(light){drawnX=tiltX;drawnY=tiltY;}tickClock();emit(light);}
       if(more)Choreographer.getInstance().postFrameCallback(this);
       else if(ambient){
         waitingForWeather=true;

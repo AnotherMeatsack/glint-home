@@ -3,7 +3,7 @@
   <!-- Home already draws the app-opening card; a second branded preview interrupts it. -->
   <item name="android:windowDisablePreview">true</item>
   <item name="android:windowAnimationStyle">@style/GlintAppWindowAnimations</item>
-  <item name="android:fontFamily">@font/inter</item><item name="android:colorAccent">#FFC27A</item><item name="android:windowBackground">#151A2B</item><item name="android:alertDialogTheme">@style/StudioDialog</item>
+  <item name="android:fontFamily">@font/inter</item><item name="android:colorAccent">#FFC27A</item><item name="android:windowBackground">#151A2B</item><item name="android:windowSplashScreenBackground">#151A2B</item><item name="android:alertDialogTheme">@style/StudioDialog</item>
  </style>
  <style name="LauncherTheme" parent="StudioTheme"><item name="android:windowAnimationStyle">@style/GlintHomeWindowAnimations</item><item name="android:windowDisablePreview">false</item><item name="android:windowShowWallpaper">true</item><item name="android:windowBackground">@android:color/transparent</item><item name="android:colorBackgroundCacheHint">@null</item><item name="android:windowNoTitle">true</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item><item name="android:windowLightStatusBar">false</item></style>
  <style name="StudioDialog" parent="android:style/Theme.Material.Dialog.Alert">

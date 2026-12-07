@@ -88,8 +88,27 @@ final class SunLight {
 
   /** Preview only (adb): shifts the light's clock so day and night can be checked at any hour. Not saved. */
   static volatile long shift;
+
+  // The light changes too slowly to see within a minute, so it's worked out once a minute: Home's light, its glass and
+  // the wallpaper ask on every light frame, and each answer used to cost two Calendars, a Place and the solar maths.
+  // Callers only read a Light, so the same instance is shared. Immutable holders keep it safe from any thread.
+  private static final class Memo{final long minute;final String zone;final Light light;Memo(long m,String z,Light l){minute=m;zone=z;light=l;}}
+  private static volatile Memo last,here;
+  /** The light in the phone's own zone right now; no allocation within a minute. */
+  static Light now(){
+    long m=Math.floorDiv(System.currentTimeMillis()+shift,60_000L);Memo h=here;
+    if(h!=null&&h.minute==m)return h.light;
+    Light l=at(System.currentTimeMillis(),TimeZone.getDefault());here=new Memo(m,null,l);return l;
+  }
+  /** The zone changed: the next {@link #now()} looks it up again instead of waiting for the minute. */
+  static void forget(){here=null;last=null;}
   static Light at(long time,TimeZone tz){
-    time+=shift;
+    long m=Math.floorDiv(time+shift,60_000L);String zone=tz.getID();Memo c=last;
+    if(c!=null&&c.minute==m&&c.zone.equals(zone))return c.light;
+    Light l=compute(m*60_000L,tz);last=new Memo(m,zone,l);return l;
+  }
+  /** {@code time} already includes the preview shift. */
+  private static Light compute(long time,TimeZone tz){
     Place p=place(tz);
     double e=elevation(time,p.lat,p.lon);
     // Morning when elevation is rising.

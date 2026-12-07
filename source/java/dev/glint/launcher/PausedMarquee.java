@@ -19,7 +19,7 @@ final class PausedMarquee extends TextView {
   void restart(){began=SystemClock.uptimeMillis();scrollTo(0,0);removeCallbacks(tick);if(isAttachedToWindow())post(tick);}
   final Runnable tick=new Runnable(){public void run(){
     if(!isAttachedToWindow()||!isShown()||!hasWindowFocus()){scrollTo(0,0);return;}
-    if(!StudioMotion.enabled(getContext())){setEllipsize(TextUtils.TruncateAt.END);scrollTo(0,0);postDelayed(this,1000);return;}
+    if(!StudioMotion.rich(getContext())){setEllipsize(TextUtils.TruncateAt.END);scrollTo(0,0);postDelayed(this,1000);return;}
     if(getContext() instanceof HomeActivity){HomeActivity h=(HomeActivity)getContext();if(!h.resumed||!h.open.isEmpty()||h.stack.dragging){began=SystemClock.uptimeMillis();scrollTo(0,0);postDelayed(this,300);return;}}
     if(getEllipsize()!=null)setEllipsize(null);
     android.text.Layout layout=getLayout();overflow=layout==null?0:Math.max(0,layout.getLineWidth(0)-(getWidth()-getCompoundPaddingLeft()-getCompoundPaddingRight()));

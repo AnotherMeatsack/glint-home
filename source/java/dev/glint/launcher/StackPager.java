@@ -90,7 +90,8 @@ final class StackPager extends ViewGroup {
     float target=index*stride();
     slide=StudioMotion.enabled(getContext());
     if(animate&&getWidth()>0){spring.velocity=0;spring.tune(SETTLE).to(target);}else{spring.snap(target);}
-    if(changed&&animate)Haptics.tick(this);
+    // Only a finger turning the stack (or its dots) ticks; turns made for you (unlock, a new message, Home) are silent.
+    if(changed&&animate&&touching)Haptics.tick(this);
     if(listener!=null)listener.page(page,offset/Math.max(1,stride()));
   }
 

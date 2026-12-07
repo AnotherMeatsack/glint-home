@@ -48,7 +48,7 @@ final class TodayView extends FrameLayout {
     messagesPackage=Edition.handler(h,new Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("smsto:")));
     mailPackage=Edition.handler(h,Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_EMAIL),GMAIL);
     mailLabel=mailPackage==null?"Mail":Edition.label(h.getPackageManager(),mailPackage);
-    side=dp(20);gap=dp(16);motion=StudioMotion.enabled(h);
+    side=dp(20);gap=dp(16);motion=StudioMotion.rich(h);   // the wall's live widgets are ambient: still in battery saver
     scroll=new BounceScroll(h);   // pulls past either end stretch and spring back, like iPhone
    scroll.setVerticalScrollBarEnabled(false);scroll.setClipToPadding(false);scroll.setFillViewport(true);
     column=Today.column(h);column.setClipChildren(false);column.setClipToPadding(false);
@@ -251,7 +251,7 @@ final class TodayView extends FrameLayout {
   /** Data refresh: minute tick, onResume and every LiveHub change. Cheap; usage stats and sun tables load off the main thread. */
   void update(){
     if(touching){pendingUpdate=true;return;}   // never reshuffle content under a finger; apply on release
-    motion=StudioMotion.enabled(getContext());
+    motion=StudioMotion.rich(getContext());
     long now=System.currentTimeMillis();
     header(now);
     for(int i=0,n=lives.size();i<n;i++){try{lives.get(i).update(now);}catch(Exception e){android.util.Log.w("GlintTodayView","A Today widget couldn't refresh",e);}}
@@ -283,13 +283,16 @@ final class TodayView extends FrameLayout {
     kick();
   }
 
-  /** Home resumed / paused. */
+  /**
+   * Home resumed / paused. Coming back from an app to the Today View shows it exactly as it was left, already settled:
+   * the entrance (sun arc, rings, bars, Suggestions popping in) plays only when you swipe into Today (setReveal).
+   */
   void setActive(boolean on){
     if(on==active)return;
     active=on;
     if(!on){suggestions.endVisit();stopClock();settleAll();return;}
-    motion=StudioMotion.enabled(getContext());
-    if(reveal>=0.5f){entered=true;entrance();}
+    motion=StudioMotion.rich(getContext());
+    if(reveal>=0.5f){entered=true;suggestions.resumeVisit();}
     kick();
   }
 
@@ -458,6 +461,11 @@ final class TodayView extends FrameLayout {
       prepareVisit();visiting=true;
       enteredAt=android.os.SystemClock.elapsedRealtime();
       h.prefs.edit().putLong("suggestions_last_visit",System.currentTimeMillis()).apply();
+    }
+    /** Back on Today from an app: the visit carries on, with nothing popping in (that is for swiping in). */
+    void resumeVisit(){
+      if(visiting)return;
+      visiting=true;playEntrance=false;enteredAt=android.os.SystemClock.elapsedRealtime();
     }
     void endVisit(){
       if(!visiting)return;
@@ -988,7 +996,9 @@ final class TodayView extends FrameLayout {
       if(n!=null&&n.valid())drawIcon(c,n.code,day,rx-dpf(11),pad+dpf(10),dpf(11));
       c.drawText(condText,rx,pad+dpf(42),cond);
       c.drawText(hlText,rx,pad+dpf(60),hl);
-      if(hours>0){
+      // A short card (landscape rows, larger Display size or text) drops the hourly row rather than overlap the reading.
+      float readingBottom=Math.max(y+temp.getTextSize()*0.95f+temp.descent(),pad+dpf(60)+hl.descent());
+      if(hours>0&&readingBottom+dpf(8)<=hh-dpf(66)){
         float rowTop=hh-dpf(60);c.drawRect(pad,rowTop-dpf(6),w-pad,rowTop-dpf(6)+Math.max(1,dpf(0.6f)),line);
         float cw=(w-2*pad)/6f;
         for(int i=0;i<hours;i++){float cx=pad+cw*(i+0.5f);c.drawText(hourLabel[i],cx,rowTop+dpf(10),hour);drawIcon(c,hourCode[i],day||i>0&&isDayHour(i),cx,rowTop+dpf(25),dpf(8));c.drawText(hourTemp[i],cx,rowTop+dpf(50),htemp);}
@@ -1358,8 +1368,9 @@ final class TodayView extends FrameLayout {
     long position(){long p=pos;if(playing&&posAt>0)p+=(long)((SystemClock.elapsedRealtime()-posAt)*speed);return Math.max(0,duration>0?Math.min(duration,p):p);}
     void toggle(View v){
       Haptics.tick(v);
-      if(m==null||m.controller==null){if(m!=null)h.launch(m.pkg,v);return;}
-      try{MediaController.TransportControls t=m.controller.getTransportControls();if(playing)t.pause();else t.play();}catch(Exception ignored){}
+      if(m==null)return;
+      // Our own optimistic state decides, so two quick taps never send the same command twice.
+      if(playing)h.hub.pause();else h.hub.play();
       if(playing){pos=position();posAt=0;}else posAt=SystemClock.elapsedRealtime();   // the bar keeps its place across the tap
       playing=!playing;glyph();go(eq.amp,playing?1:0);eq.invalidate();bar.invalidate();kick();
     }
@@ -1375,8 +1386,8 @@ final class TodayView extends FrameLayout {
         if(nm.art!=null){art.setImageBitmap(nm.art);backdrop.setImageBitmap(nm.art);}else{art.setImageBitmap(h.icon(nm.pkg,dp(64)));backdrop.setImageDrawable(null);}
       }
       boolean was=playing;playing=nm.playing;duration=nm.duration;
-      try{PlaybackState st=nm.controller==null?null:nm.controller.getPlaybackState();
-        if(st!=null){pos=st.getPosition();posAt=st.getLastPositionUpdateTime();speed=st.getPlaybackSpeed();if(speed<=0)speed=1;}}catch(Exception ignored){}
+      // LiveHub keeps position current in place; no binder call per update.
+      pos=nm.position;posAt=nm.state==PlaybackState.STATE_PLAYING?nm.positionUpdateTime:0;speed=nm.speed<=0?1:nm.speed;
       if(was!=playing||appear)glyph();
       go(eq.amp,playing?1:0);eq.invalidate();bar.invalidate();
       card.setContentDescription("Now Playing. "+nm.title+(nm.artist.isEmpty()?"":" by "+nm.artist)+(playing?", playing":", paused")+", in "+nm.app+".");

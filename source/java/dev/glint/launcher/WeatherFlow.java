@@ -109,7 +109,10 @@ final class WeatherFlow extends WeatherCards.Card {
       }
       setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
-    boolean animateVisible(){return active&&isAttachedToWindow()&&hasWindowFocus()&&isShown()&&getLocalVisibleRect(visible)&&StudioMotion.rich(getContext());}
+    boolean animateVisible(){return active&&isAttachedToWindow()&&hasWindowFocus()&&isShown()&&getLocalVisibleRect(visible)&&rich();}
+    // Asked twice a frame; battery saver and Reduce Motion are read at most once a second, not as prefs and binder calls.
+    private long richAt;private boolean richNow;
+    private boolean rich(){long now=SystemClock.uptimeMillis();if(now-richAt>=1000||now<richAt){richAt=now;richNow=StudioMotion.rich(getContext());}return richNow;}
     // Choreographer follows the display's vsync, including 120 Hz. No 33 ms timer.
     void schedule(){if(!queued){queued=true;postOnAnimation(frame);}}
     void wake(){removeCallbacks(frame);queued=false;invalidate();if(animateVisible())schedule();}
@@ -150,8 +153,9 @@ final class WeatherFlow extends WeatherCards.Card {
       // Restrained guides keep time readable without slicing the sky into boxes.
       line.setColor(0x17FFFFFF);line.setStrokeWidth(0.6f*d);
       for(int i=0;i<count;i++)if(tick(i))c.drawLine(x(i),36*d,x(i),203*d,line);
-      if(windBlend<0.999f){int layer=c.saveLayerAlpha(0,8*d,getWidth(),207*d,Math.round(255*(1-windBlend)));drawWeather(c,t);c.restoreToCount(layer);}
-      if(windBlend>0.001f){int layer=c.saveLayerAlpha(0,8*d,getWidth(),207*d,Math.round(255*windBlend));drawWind(c,t);c.restoreToCount(layer);}
+      // A layer only while the two modes cross-fade; fully in one mode draws straight to the canvas.
+      if(windBlend<0.999f){if(windBlend<=0.001f)drawWeather(c,t);else{int layer=c.saveLayerAlpha(0,8*d,getWidth(),207*d,Math.round(255*(1-windBlend)));drawWeather(c,t);c.restoreToCount(layer);}}
+      if(windBlend>0.001f){if(windBlend>=0.999f)drawWind(c,t);else{int layer=c.saveLayerAlpha(0,8*d,getWidth(),207*d,Math.round(255*windBlend));drawWind(c,t);c.restoreToCount(layer);}}
       float cx=left+step*cursor;
       line.setColor(dragging?0xCCFFFFFF:0x70FFFFFF);line.setStrokeWidth(d);c.drawLine(cx,36*d,cx,203*d,line);
       p.setColor(0xFFFFFFFF);c.drawCircle(cx,202*d,2.5f*d,p);c.restore();

@@ -10,4 +10,6 @@
  <instrumentation android:name="dev.glint.launcher.LaunchMotionCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.GlassReleaseCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.NavigationSetupCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.AdaptiveCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.AppearanceCheck" android:targetPackage="dev.glint.launcher"/>
 </manifest>

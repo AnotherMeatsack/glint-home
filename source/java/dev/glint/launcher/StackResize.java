@@ -13,9 +13,9 @@ final class StackResize implements WidgetCorner.Resize {
   int generation;Spring spring;boolean active,tracking,below;float rows,startRows;int originalRows,maximum;float destination;
   static final class Sprite {ImageView view;PointF small,large;}
   StackResize(HomeActivity home){h=home;}
-  int limit(){return Math.max(2,Math.min(3,h.pager.getHeight()/Math.max(1,h.pitch)-1));}
+  int limit(){return Math.max(2,Math.min(3,h.gridRows(h.pager.getHeight())-1));}
   public boolean begin(){
-    if(h.pitch<=0||h.stackHome<0||h.homeDrag.active()||!h.open.isEmpty()||Math.abs(h.pager.position-h.stackHome)>.02f)return false;
+    if(h.pitch<=0||h.stackHome<0||h.homeDrag.active()||!h.open.isEmpty()||!h.pageShown(h.stackHome)||h.pager.moving())return false;
     if(active){spring.stop();tracking=true;startRows=rows;return true;}
     if(!sprites.isEmpty())cleanSprites();generation++;
     originalRows=h.stackRows();maximum=limit();if(maximum<=2&&originalRows==2)return false;
@@ -38,7 +38,7 @@ final class StackResize implements WidgetCorner.Resize {
     active=tracking=true;spring=new Spring(h.root,rows,this::apply,.001f).tune(new float[]{.34f,1f});apply(rows);return true;
   }
   void reflow(ArrayList<ArrayList<AppGrid.Item>> pages,int stackRows){
-    int total=Math.max(4,h.pager.getHeight()/Math.max(1,h.pitch));
+    int total=h.gridRows(h.pager.getHeight());
     for(int p=0;p<pages.size();p++){
       ArrayList<AppGrid.Item> list=pages.get(p);int cap=(total-(p==h.stackHome?stackRows:0))*h.grid.columns;
       for(int i=list.size()-1;i>=0&&list.size()>cap;i--)if(list.get(i).empty())list.remove(i);
@@ -50,8 +50,8 @@ final class StackResize implements WidgetCorner.Resize {
   PointF position(ArrayList<ArrayList<AppGrid.Item>> pages,AppGrid.Item item,int stackRows){
     int[] root=new int[2],pager=new int[2];h.root.getLocationOnScreen(root);h.pager.getLocationOnScreen(pager);
     for(int p=0;p<pages.size();p++){int at=pages.get(p).indexOf(item);if(at<0)continue;
-      int gutter=Glint.dp(h,10),width=h.pager.getWidth()-2*gutter,cell=width/h.grid.columns;
-      float x=pager[0]-root[0]+(p-h.pager.position)*h.pager.getWidth()+gutter+(at%h.grid.columns)*cell;
+      int gutter=Glint.dp(h,10),width=h.pager.slotWidth()-2*gutter,cell=width/h.grid.columns;
+      float x=pager[0]-root[0]+h.pager.pageX(p)+gutter+(at%h.grid.columns)*cell;
       float y=pager[1]-root[1]+(p==h.stackHome&&!below?stackRows*h.pitch:0)+(at/h.grid.columns)*h.pitch;
       return new PointF(x,y);
     }return null;

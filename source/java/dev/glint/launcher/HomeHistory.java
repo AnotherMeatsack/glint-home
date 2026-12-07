@@ -16,6 +16,8 @@ final class HomeHistory implements SharedPreferences.OnSharedPreferenceChangeLis
   final Handler handler=new Handler(Looper.getMainLooper());
   final Runnable save=this::flush;
   boolean applying,closed;
+  /** Told (after the current message) whenever a new step is recorded, so Undo and Redo always show what's true. */
+  Runnable changed;
 
   HomeHistory(Context context){
     studio=context.getSharedPreferences("studio",0);history=context.getSharedPreferences("home_history_v1",0);
@@ -51,6 +53,7 @@ final class HomeHistory implements SharedPreferences.OnSharedPreferenceChangeLis
     String next=snapshot(),current=history.getString("current",next);
     if(next.equals(current))return;
     history.edit().putString("undo",push(stack("undo"),current).toString()).putString("redo","[]").putString("current",next).commit();
+    if(changed!=null)handler.post(changed);
   }
   void acceptCurrent(){handler.removeCallbacks(save);history.edit().putString("current",snapshot()).commit();}
   boolean canUndo(){flush();return stack("undo").length()>0;}

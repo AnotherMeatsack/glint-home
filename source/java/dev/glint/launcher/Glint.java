@@ -11,8 +11,10 @@ import android.widget.TextView;
 final class Glint {
   private Glint(){}
 
-  // Ink: white at three emphasis levels, on OLED black and smoked glass.
-  static final int INK=0xF5FFFFFF, INK2=0xB3FFFFFF, INK3=0x80FFFFFF, INK4=0x4DFFFFFF;
+  // Ink: white at three emphasis levels, on OLED black and smoked glass. Solid, not see-through: over glass that shows a
+  // photo, translucent white takes on the picture's colour (green words over a green lawn). INK4 stays translucent: it
+  // is only for chevrons, hairlines and disabled marks.
+  static final int INK=0xFFFFFFFF, INK2=0xFFD6D6DB, INK3=0xFFB0B0B6, INK4=0x4DFFFFFF;
   // Truth colours. Reserved for data state; never decorative.
   static final int LIVE=0xFF4BE38A, SYNCED=0xFF6EB6FF, SAVED=0x99FFFFFF, UNAVAILABLE=0xFFFFB547, ALERT=0xFFFF5D6F;
   /** Tint over card glass, so white text stays legible over the brightest daylight. */
@@ -62,6 +64,18 @@ final class Glint {
   }
 
   static float clamp(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v;}
+
+  /**
+   * A colour lifted toward white until it reads on dark glass over any wallpaper (about 4.5:1 or better), keeping its
+   * hue: a deep blue weekday at dawn becomes a pale blue rather than disappearing into a green photo.
+   */
+  static int legible(int color){
+    int a=Color.alpha(color);float r=Color.red(color)/255f,g=Color.green(color)/255f,b=Color.blue(color)/255f;
+    for(int i=0;i<12&&luminance(r,g,b)<0.42f;i++){r+=(1-r)*0.18f;g+=(1-g)*0.18f;b+=(1-b)*0.18f;}
+    return Color.argb(a==0?255:a,Math.round(r*255),Math.round(g*255),Math.round(b*255));
+  }
+  private static float luminance(float r,float g,float b){return 0.2126f*lin(r)+0.7152f*lin(g)+0.0722f*lin(b);}
+  private static float lin(float v){return v<=0.04045f?v/12.92f:(float)Math.pow((v+0.055f)/1.055f,2.4f);}
   static int dp(Context c,float v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
 
   /** Smoked glass: translucent fill and a rim that catches light from above. */

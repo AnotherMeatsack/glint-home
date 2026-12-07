@@ -110,7 +110,7 @@ final class Today {
    * can scroll it with a finger. The list stops at its ends inside the card.
    */
   static ScrollView fitted(Context c,View list){
-    ScrollView s=new BounceScroll(c);s.setOverScrollMode(View.OVER_SCROLL_NEVER);s.setVerticalScrollBarEnabled(false);s.setVerticalFadingEdgeEnabled(true);s.setFadingEdgeLength(Glint.dp(c,22));
+    BounceScroll s=new BounceScroll(c);s.passWhenFits=true;s.setOverScrollMode(View.OVER_SCROLL_NEVER);s.setVerticalScrollBarEnabled(false);s.setVerticalFadingEdgeEnabled(true);s.setFadingEdgeLength(Glint.dp(c,22));
     s.addView(list,new FrameLayout.LayoutParams(-1,-2));return s;
   }
   static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -170,7 +170,7 @@ final class Today {
 
     void update(List<CalendarFeed.Event> list,CalendarFeed.Status st,SunLight.Light light){
       long now=System.currentTimeMillis();Date d=new Date(now);
-      weekday.setTextColor(light==null?Glint.ALERT:light.accent);
+      weekday.setTextColor(Glint.legible(light==null?Glint.ALERT:light.accent));
       fullWeekday=new SimpleDateFormat("EEEE",Locale.US).format(d).toUpperCase(Locale.US);shortWeekday=new SimpleDateFormat("EEE",Locale.US).format(d).toUpperCase(Locale.US);fitWeekday();
       String dn=new SimpleDateFormat("d",Locale.US).format(d);tick(date,dn);
       Rect gb=new Rect();date.getPaint().getTextBounds(dn,0,dn.length(),gb);date.setTranslationX(-gb.left);   // the digit's ink, not its box, lines up with "MONDAY"
@@ -192,7 +192,7 @@ final class Today {
       }else if(show.isEmpty()){
         events.addView(message("Nothing scheduled","The next 8 days are clear.",null,null));
       }else for(CalendarFeed.Event e:show){try{events.addView(eventRow(e,now,show.size()<=1?2:1));}catch(Exception bad){android.util.Log.w("GlintToday","Skipped an event row",bad);}}
-      Drawable sd=Glyphs.make(h,"sun",light==null?Glint.INK2:light.accent);int s=Glint.dp(h,14);sd.setBounds(0,0,s,s);sun.setCompoundDrawables(sd,null,null,null);sun.setCompoundDrawablePadding(Glint.dp(h,6));
+      Drawable sd=Glyphs.make(h,"sun",light==null?Glint.INK2:Glint.legible(light.accent));int s=Glint.dp(h,14);sd.setBounds(0,0,s,s);sun.setCompoundDrawables(sd,null,null,null);sun.setCompoundDrawablePadding(Glint.dp(h,6));
       tick(sun,sunLine);sun.setVisibility(GONE);
       status.setVisibility(!Edition.PERSONAL&&st!=null&&!st.permission?GONE:VISIBLE);
       if(st==null||!st.permission){setStatus("Calendar access off",Glint.UNAVAILABLE,()->h.requestCalendar());addICloud.setVisibility(GONE);}
@@ -221,11 +221,32 @@ final class Today {
       return r;
     }
     View message(String title,String body,String action,Runnable run){
-      LinearLayout m=column(h);
+      TextView b=Glint.text(h,body,12.5f,430,Glint.INK2);b.setPadding(0,Glint.dp(h,3),0,Glint.dp(h,8));b.setMaxLines(3);b.setEllipsize(TextUtils.TruncateAt.END);
+      LinearLayout m=action==null?column(h):new FitMessage(h,b);
       m.addView(Glint.text(h,title,15,640,Glint.INK));
-      TextView b=Glint.text(h,body,12.5f,430,Glint.INK2);b.setPadding(0,Glint.dp(h,3),0,Glint.dp(h,8));b.setMaxLines(3);m.addView(b);
+      m.addView(b);
       if(action!=null){LinearLayout r=row(h);r.addView(pill(h,action,null,run));m.addView(r);}
       return m;
+    }
+    /**
+     * A message with an action, in a card that can be short (a cover screen, a short window): the explanation gives up
+     * lines, then disappears, before the action would slide under the card's edge fade. The title and the action stay.
+     */
+    static final class FitMessage extends LinearLayout {
+      final TextView body;View scroll;
+      final View.OnLayoutChangeListener follow=(v,l,t,r,bt,ol,ot,or,ob)->{if(bt-t!=ob-ot)requestLayout();};
+      FitMessage(Context c,TextView body){super(c);setOrientation(VERTICAL);this.body=body;}
+      @Override protected void onAttachedToWindow(){super.onAttachedToWindow();for(android.view.ViewParent p=getParent();p instanceof View;p=p.getParent())if(p instanceof ScrollView){scroll=(View)p;scroll.addOnLayoutChangeListener(follow);break;}}
+      @Override protected void onDetachedFromWindow(){if(scroll!=null)scroll.removeOnLayoutChangeListener(follow);scroll=null;super.onDetachedFromWindow();}
+      @Override protected void onMeasure(int ws,int hs){
+        body.setVisibility(body.length()==0?GONE:VISIBLE);body.setMaxLines(3);
+        super.onMeasure(ws,hs);
+        int room=scroll==null?0:scroll.getHeight()-scroll.getPaddingTop()-scroll.getPaddingBottom();
+        for(int lines=2;room>0&&getMeasuredHeight()>room&&lines>=0&&body.getVisibility()==VISIBLE;lines--){
+          if(lines==0)body.setVisibility(GONE);else body.setMaxLines(lines);
+          super.onMeasure(ws,hs);
+        }
+      }
     }
   }
 
@@ -373,9 +394,11 @@ final class Today {
       String state=access?(hub.service!=null?"Live":"Connecting"):"Off";int dot=access?Glint.LIVE:Glint.UNAVAILABLE;
       TextView b=Glint.badge(h,state,dot);badge.setCompoundDrawables(b.getCompoundDrawables()[0],null,null,null);tick(badge,state);
       if(!access){
-        list.addView(Glint.text(h,"See your latest notification right on Home",15,620,Glint.INK));
-        TextView t=Glint.text(h,"Turn on notification access for Glint. Nothing leaves your phone.",12.5f,430,Glint.INK2);t.setPadding(0,Glint.dp(h,3),0,Glint.dp(h,8));list.addView(t);
-        LinearLayout r=row(h);r.addView(pill(h,"Turn on",null,()->h.openNotificationAccess()));list.addView(r);
+        // It fits the card (the explanation gives way first), so Turn on is never under the fade and swipes reach the stack.
+        TextView t=Glint.text(h,"Turn on notification access for Glint. Nothing leaves your phone.",12.5f,430,Glint.INK2);t.setPadding(0,Glint.dp(h,3),0,Glint.dp(h,8));t.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout m=new TodayPage.FitMessage(h,t);
+        m.addView(Glint.text(h,"See your latest notification right on Home",15,620,Glint.INK));m.addView(t);
+        LinearLayout r=row(h);r.addView(pill(h,"Turn on",null,()->MediaAccess.guide(h)));m.addView(r);list.addView(m);
         return;
       }
       List<LiveHub.Note> notes=hub.recent();

@@ -598,12 +598,9 @@ public class WatchLink extends Service {
 
   /** Main thread: play, pause, next or previous on the active media session. */
   void media(String cmd){
-    LiveHub.Media m=hub.media();MediaController c=m!=null&&m.controller!=null?m.controller:hub.active;
-    if(c==null)return;
-    try{
-      MediaController.TransportControls t=c.getTransportControls();
-      switch(cmd){case "play":t.play();break;case "pause":t.pause();break;case "next":t.skipToNext();break;case "prev":t.skipToPrevious();break;default:break;}
-    }catch(RuntimeException e){Log.w(TAG,"Media command failed");}
+    // LiveHub gates skips by what the player supports and, with no session, sends media keys to the last player.
+    try{switch(cmd){case "play":hub.play();break;case "pause":hub.pause();break;case "next":hub.next();break;case "prev":hub.previous();break;default:break;}}
+    catch(RuntimeException e){Log.w(TAG,"Media command failed");}
   }
 
   /** Main thread: opens what the notification opens. Unlocked, it opens now; locked, a notification waits for a tap. */

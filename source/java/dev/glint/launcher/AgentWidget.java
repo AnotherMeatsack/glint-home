@@ -88,7 +88,7 @@ class AgentWidget extends FrameLayout {
     void set(boolean r,int c){if(r!=running||c!=color){running=r;color=c;invalidate();}}
     @Override protected void onDraw(Canvas c){p.setColor(color);float d=getResources().getDisplayMetrics().density,cx=getWidth()/2f,cy=getHeight()/2f;
       if(!running){c.drawCircle(cx,cy,2.5f*d,p);return;}
-      float t=android.os.SystemClock.uptimeMillis()/1000f;boolean motion=StudioMotion.enabled(getContext());
+      float t=android.os.SystemClock.uptimeMillis()/1000f;boolean motion=StudioMotion.rich(getContext());
       for(int k=0;k<3;k++){float a=motion?0.5f+0.5f*(float)Math.sin(t*4.5f-k*0.8f):0.6f;float height=(3+a*7)*d;float x=cx+(k-1)*5*d;c.drawRoundRect(x-d,cy-height/2,x+d,cy+height/2,d,d,p);}if(motion&&isShown()&&getWindowVisibility()==VISIBLE&&hasWindowFocus())postInvalidateDelayed(33);
     }
   }

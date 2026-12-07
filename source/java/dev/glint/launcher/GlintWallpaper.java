@@ -3,6 +3,7 @@ package dev.glint.launcher;
 import android.app.WallpaperColors;
 import android.graphics.Canvas;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.service.wallpaper.WallpaperService;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -25,6 +26,11 @@ public class GlintWallpaper extends WallpaperService {
     DaylightRenderer.Motion motion;
     volatile SunLight.Light light;String phase;
     int width,height;boolean surface,fast;
+    // When the last wake, unlock or launcher reveal arrived: Home showing within this window is that arrival.
+    static final long WAKE_WINDOW_MS=3000,SLEEP_HIDE_MS=1000;long wokeAt=-WAKE_WINDOW_MS,hiddenAt=-SLEEP_HIDE_MS;
+    boolean keyguardLocked(){
+      try{android.app.KeyguardManager k=getSystemService(android.app.KeyguardManager.class);return k!=null&&k.isKeyguardLocked();}catch(RuntimeException e){return false;}
+    }
 
     @Override public void onCreate(SurfaceHolder holder){
       super.onCreate(holder);
@@ -46,15 +52,23 @@ public class GlintWallpaper extends WallpaperService {
 
     @Override public void onVisibilityChanged(boolean visible){
       super.onVisibilityChanged(visible);
-      if(visible)refreshLight(false);
+      if(!visible)hiddenAt=SystemClock.uptimeMillis();
+      if(visible){
+        refreshLight(false);
+        // Back from an app, not a wake or unlock: Home's light is already developed. Only a wake or unlock that is
+        // still under way (or a lock screen in front) may develop it, so a return never starts from black.
+        if(!keyguardLocked()&&SystemClock.uptimeMillis()-wokeAt>WAKE_WINDOW_MS)motion.lit();
+      }
       motion.setActive(visible&&surface);
       if(visible)draw();
     }
 
     @Override public Bundle onCommand(String action,int x,int y,int z,Bundle extras,boolean resultRequested){
       if(action!=null)switch(action){
-        case WAKING_UP:case KEYGUARD_GOING_AWAY:case REVEAL:motion.reveal();break;
-        case GOING_TO_SLEEP:motion.conceal();break;
+        case WAKING_UP:case KEYGUARD_GOING_AWAY:case REVEAL:wokeAt=SystemClock.uptimeMillis();motion.reveal();break;
+        // Concealed only if Home was showing as the screen went off (the screen turning off can hide the engine a moment
+        // before this arrives). Asleep inside an app, the light stays lit: that app is what wakes, not this light.
+        case GOING_TO_SLEEP:if(isVisible()||SystemClock.uptimeMillis()-hiddenAt<SLEEP_HIDE_MS)motion.conceal();break;
         case "dev.glint.launcher.action.PREFS":refreshLight(true);motion.setActive(isVisible());draw();break;
         default:break;
       }

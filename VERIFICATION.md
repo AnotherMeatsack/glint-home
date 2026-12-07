@@ -1,5 +1,44 @@
 # Glint verification history
 
+## Version 1.5 adaptive checks
+
+Everything below ran on Android 13 (API 33) arm64 emulators with a software GPU. Nothing in 1.5 has yet been checked on a physical tablet or foldable, and emulator timings are not phone measurements.
+
+- **Adaptive layout (`check-adaptive.sh`, 38 checks).** Resizes one Home through tablet portrait and landscape, a short wide window, an unfolded size and back to a phone. After every shape and after a recreation it compares the saved layout value by value. It also checks that no icon is hidden or moved, that Home is never recreated by a resize, that the spread matches the window, that your page survives, and that Search text and an open panel survive a resize and a recreation. A forced fold must fall inside the spread's gap.
+- **Layout & motion (54 checks).**
+  - Each choice shows live, and Cancel restores every preference exactly, including after a Motion change and after closing the sheet with Back.
+  - Done keeps the choice.
+  - Rows below those in use are never applied, and Apps open is announced as unavailable under Reduce Motion.
+  - Done keeps its full size with Redo showing, and edit-bar Undo restores pages.
+  - Search lands on the setting it found.
+- **Launch and return (283 checks)**, **silent-navigation setup (31)**, **glass release (20)**, **App Library motion and layout history**, **dock icons (34 + 3 after restart)**, **dock drag (222)** and **stack resize (25)** all pass on the public build.
+- **Foldable emulator (Pixel Fold definition):**
+  - fold, unfold, book and tabletop postures were exercised with the hinge-angle sensor;
+  - the gap sits on the reported fold;
+  - a single page stays centred;
+  - folders, the App Library, Search and Today keep to one half in book posture.
+- **Android 13 window extensions:** their fold listener can throw during posture changes. Glint now waits for the first device-state report before it registers, so this doesn't happen; if it still does, Home keeps running instead of crashing. In 40 hinge cycles, including a process restart, there were no crashes; before this change, about one cycle in 6–10 crashed.
+- **Upgrade:**
+  - 1.4.4 (code 42) to 1.5 (code 43), both signed with the same development key, kept every saved value identical: 20 values, with one new rows value added.
+  - The official release-key upgrade is checked when the release is signed.
+- **Privacy:** the export audit passes. The public kit's identifier profile matches 1.4.4. The private edition, the car edition, owner settings, keys and private feeds are not included.
+
+- **Wallpaper editor and legible glass** (Android 13 emulator, by hand):
+  - opened from New Photo and from Edit Photo, which restored the framing exactly;
+  - Extend on a wide photo and on a photo dragged down, Natural, Black & White and Dim, Preview on and off;
+  - Set Home Screen, Set Lock Screen and Set Both;
+  - switching between Photo and Dynamic in the Wallpaper sheet;
+  - widget text on a bright green photo, compared with 1.4.4.
+
+  Pinch zoom wasn't exercised, because the emulator has no multi-touch input. Every public check script was run again on this build and passes, with Layout & motion at 51 checks on a fresh emulator: the build without these changes also gives 51 there, as the row check only runs with more than four rows in use.
+
+Not yet checked:
+
+- an Android 12 emulator;
+- physical tablets and foldables;
+- 120 Hz frame pacing on a phone;
+- One UI's own gesture and wallpaper behaviour with 1.5.
+
 ## Version 1.4.4 setup and motion checks
 
 Samsung’s navigation-gesture vibration was observed under the system launcher while its switch was enabled. Disabling that specific switch produced the user’s accepted silent return. A normal app process could read the switch on the S25 Ultra. Samsung rejected an unchanged-value write even with temporary Modify system settings access; that diagnostic access was restored afterward. The product therefore guides the owner to Android Settings and verifies the resulting state. It never silently writes this setting or claims a change before reading it back.
@@ -31,10 +70,10 @@ The original screenshot gallery and gesture video below predate the clear-glass 
 
 ## Release signature
 
-Version 1.4.4 uses the existing public release key and version code 42. Version 1.4.2 used code 40. Version 1.4.1 used code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
+Version 1.5 uses the existing public release key and version code 43. Version 1.4.4 used code 42. Version 1.4.2 used code 40. Version 1.4.1 used code 39. Version 1.3.1 used code 38. Version 1.3 used code 37; the public 1.1 preview used code 13.
 
 - Signer certificate SHA-256: `e379040bd76420b2b20c0486f0e968ed989beeb632a44ae87a28e251dd86e297`
-- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.4.4.apk`
+- Check it yourself: `apksigner verify --print-certs downloads/Glint-1.5.apk`
 - Check the files in this kit: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux)
 
 If you build from source without the release key, your APK gets your own development signature. Android will then ask you to uninstall the official build before installing yours.

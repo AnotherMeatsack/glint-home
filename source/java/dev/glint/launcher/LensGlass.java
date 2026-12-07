@@ -88,7 +88,8 @@ class LensGlass extends FrameLayout {
     node.setPosition(0,0,w+2*m,h+2*m);RecordingCanvas rc=node.beginRecording(w+2*m,h+2*m);
     try{rc.translate(m+them[0]-me[0]-source.getScrollX(),m+them[1]-me[1]-source.getScrollY());source.draw(rc);}catch(Throwable ignored){}finally{node.endRecording();}
     // The blur and lens only depend on the size and settings; a scroll just re-records the content under them.
-    int key=java.util.Objects.hash(w,h,m,blurDp,bendDp,rimDp,r(h),shaderFailed);
+    // Hashed by hand: Objects.hash boxed eight values into a new array on every draw of a scrolling bar.
+    int key=((((((w*31+h)*31+m)*31+Float.floatToIntBits(blurDp))*31+Float.floatToIntBits(bendDp))*31+Float.floatToIntBits(rimDp))*31+Float.floatToIntBits(r(h)))*31+(shaderFailed?1:0);
     if(fxCached!=null&&key==fxKey){node.setRenderEffect(fxCached);c.save();c.translate(-m,-m);c.drawRenderNode(node);c.restore();return true;}
     float b=blurDp*d;RenderEffect blur=b>0.5f?RenderEffect.createBlurEffect(b,b,Shader.TileMode.CLAMP):null;
     RenderEffect fx=blur;

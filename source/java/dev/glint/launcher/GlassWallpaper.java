@@ -30,11 +30,11 @@ final class GlassWallpaper {
   static final String FILE="glass-wallpaper.png",ID="glass_wallpaper_id";
 
   private static Bitmap sharp,soft;private static int loadedId=Integer.MIN_VALUE,loadingId=Integer.MIN_VALUE;
+  /** The panel the copies were cut for: a fold's cover and inner screens differ, so a change of panel re-cuts them. */
+  private static int loadedW,loadedH;
   private static boolean wanted,blind,lastPhoto,listening;
   /** Glint is setting a photo itself: its own wallpaper-change callback must not race the copy being saved. */
   private static volatile boolean choosing;
-  /** Called (main thread) when Home shows a photo the glass can't read, so Home can offer a way to fix that. */
-  static Runnable onBlind;
   private static BitmapShader sharpShader,softShader;private static int shaderW,shaderH;
   private static final Handler MAIN=new Handler(Looper.getMainLooper());
 
@@ -57,10 +57,10 @@ final class GlassWallpaper {
       id=wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
     }catch(RuntimeException e){wanted=true;blind=true;LiquidGlass.invalidateAll();return;}
     boolean was=wanted;wanted=true;
-    if(id==loadedId&&sharp!=null){blind=false;if(!was)LiquidGlass.invalidateAll();return;}
+    int[] panel=panel(app);int sw=panel[0],sh=panel[1];
+    if(id==loadedId&&sharp!=null&&sw==loadedW&&sh==loadedH){blind=false;if(!was)LiquidGlass.invalidateAll();return;}
     if(id==loadingId)return;
     loadingId=id;
-    int[] panel=panel(app);int sw=panel[0],sh=panel[1];
     new Thread(()->{
       Bitmap src=null;
       SharedPreferences p=app.getSharedPreferences("studio",0);
@@ -71,40 +71,56 @@ final class GlassWallpaper {
       MAIN.post(()->{
         if(loadingId!=id)return;loadingId=Integer.MIN_VALUE;
         if(choosing)return;   // Glint is setting a photo right now; its own result decides
-        // Only offer the access switch when access is actually what's missing (not a stock wallpaper with no file).
-        if(out==null){blind=true;sharp=soft=null;if(onBlind!=null&&!canReadPhone())onBlind.run();}
-        else{sharp=out[0];soft=out[1];loadedId=id;blind=false;sharpShader=softShader=null;}
+        // A picture the glass can't read: it shows dark smoked glass instead (see LiquidGlass), so words still read.
+        if(out==null){blind=true;sharp=soft=null;}
+        else{sharp=out[0];soft=out[1];loadedId=id;loadedW=sw;loadedH=sh;blind=false;sharpShader=softShader=null;}
         LiquidGlass.invalidateAll();
       });
     },"glass-wallpaper").start();
   }
 
   /**
-   * Sets a photo the person chose as the Home wallpaper (lock screen untouched) and keeps the same crop for the glass.
-   * Runs off the main thread; calls back on it with true when the wallpaper changed.
+   * Sets a photo the person chose as the Home wallpaper (lock screen untouched) and keeps the same crop for the glass,
+   * centre-cropped. The wallpaper editor ({@link WallpaperEditor}) frames it first; this is the no-questions path.
    */
   static void choose(Context c,Uri uri,java.util.function.Consumer<Boolean> done){
     Context app=c.getApplicationContext();
     int[] panel=panel(app);final int W=panel[0],H=panel[1];
-    choosing=true;
+    new Thread(()->{
+      Bitmap crop=null;
+      try{Bitmap src=decode(app,uri,Math.max(W,H));if(src!=null)crop=cover(src,W,H,1f);}
+      catch(Throwable e){android.util.Log.w("GlintGlass","Couldn't open that photo",e);}
+      Bitmap ready=crop;
+      if(ready==null)MAIN.post(()->done.accept(false));else set(app,ready,WallpaperManager.FLAG_SYSTEM,done);
+    },"glass-wallpaper-open").start();
+  }
+
+  /**
+   * Sets a picture already cut to the panel ({@link #panel}) as the wallpaper. {@code which}: WallpaperManager's
+   * FLAG_SYSTEM (Home), FLAG_LOCK, or both. When Home changes, the glass keeps the same picture so it bends exactly
+   * what is behind it. Runs off the main thread; calls back on it with true when the wallpaper changed.
+   */
+  static void set(Context c,Bitmap crop,int which,java.util.function.Consumer<Boolean> done){
+    Context app=c.getApplicationContext();
+    int[] panel=panel(app);final int W=panel[0],H=panel[1];
+    boolean home=(which&WallpaperManager.FLAG_SYSTEM)!=0;
+    if(home)choosing=true;
     new Thread(()->{
       boolean ok=false;
       try{
-        Bitmap src=decode(app,uri,Math.max(W,H));
-        if(src!=null){
-          Bitmap crop=cover(src,W,H,1f);
-          WallpaperManager wm=WallpaperManager.getInstance(app);
-          int id=wm.setBitmap(crop,null,true,WallpaperManager.FLAG_SYSTEM);
+        WallpaperManager wm=WallpaperManager.getInstance(app);
+        int id=wm.setBitmap(crop,null,true,which);
+        if(home){
           File f=new File(app.getFilesDir(),FILE);
           try(FileOutputStream o=new FileOutputStream(f)){crop.compress(Bitmap.CompressFormat.PNG,100,o);}
-          int real=id>0?id:wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
+          int real=id>0&&which==WallpaperManager.FLAG_SYSTEM?id:wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
           app.getSharedPreferences("studio",0).edit().putInt(ID,real).putBoolean("system_wallpaper",true).apply();
           Bitmap[] out=prepare(crop,W,H);
-          MAIN.post(()->{sharp=out[0];soft=out[1];loadedId=real;loadingId=Integer.MIN_VALUE;blind=false;wanted=true;sharpShader=softShader=null;LiquidGlass.invalidateAll();});
-          ok=true;
+          MAIN.post(()->{sharp=out[0];soft=out[1];loadedId=real;loadedW=W;loadedH=H;loadingId=Integer.MIN_VALUE;blind=false;wanted=true;sharpShader=softShader=null;LiquidGlass.invalidateAll();});
         }
+        ok=true;
       }catch(Throwable e){android.util.Log.w("GlintGlass","Couldn't set that photo as the wallpaper",e);}
-      boolean result=ok;MAIN.post(()->{choosing=false;if(!result)refresh(app,lastPhoto);done.accept(result);});
+      boolean result=ok;MAIN.post(()->{if(home){choosing=false;if(!result)refresh(app,lastPhoto);}done.accept(result);});
     },"glass-wallpaper-set").start();
   }
 
@@ -132,6 +148,22 @@ final class GlassWallpaper {
     }
   }
 
+  /**
+   * A small copy of the phone's Home wallpaper, for the Wallpaper sheet, or null when Glint can't see it (a live
+   * wallpaper, or a picture set elsewhere). Off the main thread: it may decode Glint's saved copy.
+   */
+  static Bitmap thumbnail(Context c){
+    Context app=c.getApplicationContext();int id;
+    try{WallpaperManager wm=WallpaperManager.getInstance(app);if(wm.getWallpaperInfo()!=null)return null;id=wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);}
+    catch(RuntimeException e){return null;}
+    Bitmap cached=sharp;
+    if(cached!=null&&loadedId==id)return cached;
+    File f=new File(app.getFilesDir(),FILE);
+    if(!f.exists()||app.getSharedPreferences("studio",0).getInt(ID,Integer.MIN_VALUE)!=id)return null;
+    BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=4;
+    return BitmapFactory.decodeFile(f.getPath(),o);
+  }
+
   /** Whether Glint may read the phone's wallpaper directly (All-files access granted in Android Settings). */
   static boolean canReadPhone(){
     try{return android.os.Environment.isExternalStorageManager();}catch(Throwable e){return false;}
@@ -156,14 +188,16 @@ final class GlassWallpaper {
   private static BitmapShader shader(Bitmap b,int w,int h){
     BitmapShader s=new BitmapShader(b,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
     if(android.os.Build.VERSION.SDK_INT>=33)s.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-    // Bitmaps already have the screen's aspect, so a plain scale lines them up with the window.
-    Matrix mx=new Matrix();mx.setScale(w/(float)b.getWidth(),h/(float)b.getHeight());s.setLocalMatrix(mx);
+    // The copies are cut for the panel upright. Fill the window the way Android fills it with the wallpaper: one uniform
+    // scale, centred. Upright on a phone that is exactly the old plain scale; turned or unfolded it never stretches.
+    float k=Math.max(w/(float)b.getWidth(),h/(float)b.getHeight());
+    Matrix mx=new Matrix();mx.setScale(k,k);mx.postTranslate((w-b.getWidth()*k)/2f,(h-b.getHeight()*k)/2f);s.setLocalMatrix(mx);
     return s;
   }
 
   // ---------------- Pixels ----------------
 
-  private static Bitmap decode(Context c,Uri uri,int longest)throws java.io.IOException{
+  static Bitmap decode(Context c,Uri uri,int longest)throws java.io.IOException{
     if(android.os.Build.VERSION.SDK_INT>=28){
       ImageDecoder.Source s=ImageDecoder.createSource(c.getContentResolver(),uri);
       return ImageDecoder.decodeBitmap(s,(d,info,src)->{

@@ -76,6 +76,16 @@ final class Edition {
       Destination(String pkg,String explanation){this.pkg=pkg;this.explanation=explanation;}
     }
 
+    /** Every alias's destination for one apps list. PackageManager calls: SearchIndex runs this off the main thread. */
+    static EnumMap<SearchAlias,Destination> resolveAll(Context context,Set<String> available){
+      EnumMap<SearchAlias,Destination> out=new EnumMap<>(SearchAlias.class);
+      for(SearchAlias alias:values()){
+        try{Destination d=alias.destination(context,available);if(d!=null)out.put(alias,d);}
+        catch(RuntimeException unavailable){}   // a package changing mid-lookup: that alias just doesn't show this time
+      }
+      return out;
+    }
+
     Destination destination(Context context,Set<String> available){
       if(this==SAFARI){
         Intent web=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE);

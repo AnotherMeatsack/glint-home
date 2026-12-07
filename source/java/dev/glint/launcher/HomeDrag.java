@@ -204,7 +204,7 @@ final class HomeDrag {
           home.pager.drag(pos,0,home.grids.size()-1);
           if(action==MotionEvent.ACTION_UP||(action==MotionEvent.ACTION_POINTER_UP&&(e.getPointerId(idx)==primary||e.getPointerId(idx)==secondary))){
             int next=secondPage;
-            if(Math.abs(dx)>Math.min(dp(52),home.pager.width()*.17f))next+=dx<0?1:-1;
+            if(Math.abs(dx)>Math.min(dp(52),home.pager.width()*.17f))next+=(dx<0?1:-1)*home.pager.span;
             next=Math.max(0,Math.min(home.grids.size()-1,next));
             secondPaging=false;home.pager.go(next,true);if(next!=secondPage)Haptics.tick(pile);
             update();
@@ -287,7 +287,7 @@ final class HomeDrag {
       if(!wasDock||oldDockSlot!=dockSlot)project();
       return;
     }
-    AppGrid g=home.currentGrid();
+    AppGrid g=home.gridAt(rawX);   // a spread shows two pages: the one under the finger takes the icon
     if(g==null)return;
     g.getLocationOnScreen(loc);
     float x=rawX-loc[0]+(home.pager.page-home.pager.position)*home.pager.width(),y=rawY-loc[1];
@@ -303,7 +303,7 @@ final class HomeDrag {
     home.pager.getLocationOnScreen(loc);
     boolean inPager=rawY>=loc[1]&&rawY<loc[1]+home.pager.getHeight();
     int dir=moved&&inPager&&secondary<0?(left<band?-1:left>width-band?1:0):0;
-    if(dir<0&&home.pager.page==0||dir>0&&home.pager.page==home.grids.size()-1&&home.grids.size()>originalPages)dir=0;
+    if(dir<0&&home.pager.page==0||dir>0&&home.pager.page+home.pager.span-1>=home.grids.size()-1&&home.grids.size()>originalPages)dir=0;
     if(dir==0)edgeLatched=false;
     if(dir!=edge){
       home.handler.removeCallbacks(turn);edge=dir;
@@ -354,8 +354,8 @@ final class HomeDrag {
   }
   void turnPage(){
     if(!active()||edge==0)return;
-    int next=home.pager.page+edge;if(next<0)return;
-    if(next==home.grids.size()){
+    int next=home.pager.page+edge*home.pager.span;if(next<0)return;
+    if(next>=home.grids.size()){
       if(home.grids.size()>originalPages)return;
       AppGrid g=home.newGrid();g.setEditing(home.editingHome);home.grids.add(g);home.attachPages();
     }
@@ -460,6 +460,8 @@ final class HomeDrag {
     else{if(batch.size()>1||dockChanged)home.dropEmptyPages();home.savePages();}
     if(dockChanged)home.writeDock(nextDock);
     home.homeHistory.flush();
+    // Home never changes shape under a drag; now that it's over, a page made by this drag can turn into a spread.
+    home.shapeAfterDrag();
     home.updateBadges();Haptics.drop(lifted);
     home.root.announceForAccessibility(batch.size()==1?first.name+" placed on Home":batch.size()+" apps placed on Home");
     boolean animate=folder==null&&motion;
@@ -560,6 +562,7 @@ final class HomeDrag {
     while(home.grids.size()>originalPages&&home.grids.get(home.grids.size()-1).items.isEmpty())home.grids.remove(home.grids.size()-1);
     if(home.pager.count()!=home.grids.size())home.attachPages();
     home.pager.go(originalPage,false);
+    home.shapeAfterDrag();
   }
 
   /** The same lifted artwork stays in root coordinates while the pages slide beneath it. */

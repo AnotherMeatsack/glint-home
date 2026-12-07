@@ -6,6 +6,9 @@ import java.util.ArrayList;
 
 /**
  * Home's pages side by side, moved as one strip: position 0 is the first Home page, 1… the pages after it.
+ * On a wide window (tablet, unfolded foldable) it shows a spread: two pages at once, each in its own slot, with the
+ * gutter between them on the fold or hinge. Positions stay in page units, so every page keeps its own index and
+ * arrangement; a spread rests on an even page. The Today View stays at -1, a full window width away.
  * The page under your finger follows it exactly; a release settles to the nearest page with the release
  * velocity carried into a critically damped spring, the way iPhone's Home pages stop without bouncing.
  * Pages are placed by translation only, so swiping never re-lays out or re-records anything.
@@ -19,6 +22,9 @@ final class HomePager extends ViewGroup {
   int page;                // the page we rest on (or are settling to)
   final Spring spring;
   static final float[] PAGE={0.36f,1f};
+  /** Pages shown at once (1, or 2 in a spread), each page's width, where the first slot starts and the distance
+   *  from one page to the next (slot width plus gutter). One page: the slot is the whole pager. */
+  int span=1,slotWidth,slotLeft,step;
 
   HomePager(Context c){
     super(c);setClipChildren(false);setClipToPadding(false);
@@ -29,29 +35,62 @@ final class HomePager extends ViewGroup {
     for(View v:pages)if(!next.contains(v))removeView(v);
     pages.clear();
     for(View v:next){if(v.getParent()!=this){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);addView(v);}pages.add(v);}
-    page=Math.max(0,Math.min(pages.size()-1,page));
+    page=normalize(Math.max(0,Math.min(pages.size()-1,page)));
     requestLayout();apply();
   }
   int count(){return pages.size();}
-  float width(){return Math.max(1,getWidth());}
+  /** One page's travel in px: the whole window, or slot plus gutter in a spread. Finger math divides by this. */
+  float width(){return step();}
+
+  /**
+   * Show one page at a time, or a spread of two. {@code left}/{@code width}: the first slot; {@code gutter}: space
+   * between the two slots (the hinge sits inside it). Positions are untouched, so nothing moves to another page.
+   */
+  void spread(int span,int left,int width,int gutter){
+    span=Math.max(1,Math.min(2,span));
+    boolean changed=span!=this.span||left!=slotLeft||width!=slotWidth||width+gutter!=step;
+    this.span=span;slotLeft=left;slotWidth=width;step=width+gutter;
+    if(!changed)return;
+    page=normalize(page);spring.stop();position=Math.max(-1,Math.min(position<0?position:normalize(Math.round(position)),Math.max(0,lastRest())));
+    spring.value=position;spring.target=position;
+    requestLayout();apply();
+  }
+  int slotWidth(){return slotWidth>0?slotWidth:getWidth();}
+  /** A spread rests on its left page. */
+  int normalize(int p){return span>1&&p>0?p-(p%span):p;}
+  int lastRest(){return normalize(Math.max(0,pages.size()-1));}
+  /** Which page is on screen in each slot: the page under a point (pager-relative x) at rest. */
+  int pageAt(float x){if(span<2)return page;int right=page+1;return x>=slotLeft+step&&right<pages.size()?right:page;}
+  boolean shows(int i){return i>=page&&i<page+span;}
 
   @Override protected void onMeasure(int ws,int hs){
     int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
-    for(View p:pages)p.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
+    if(span<2&&slotWidth<=0){slotLeft=0;slotWidth=w;step=w;}
+    for(View p:pages)p.measure(MeasureSpec.makeMeasureSpec(slotWidth(),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
     setMeasuredDimension(w,h);
   }
   @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-    for(View p:pages)p.layout(0,0,r-l,b-t);
+    int sw=slotWidth();
+    for(View p:pages)p.layout(0,0,sw,b-t);
     apply();
   }
 
+  /** How far the strip has moved, in px: a page step per page, but a whole window toward the Today View. */
+  float shift(float pos){return pos>=0?pos*step():pos*getWidth();}
+  float step(){return step>0?step:Math.max(1,getWidth());}
+  /** The inverse of shift(): the position for a strip moved by {@code px}. */
+  float positionFor(float px){return px>=0?px/step():px/Math.max(1,getWidth());}
+  /** Where page {@code i} sits now, in pager px. */
+  float pageX(int i){return slotLeft+i*step()-shift(position);}
+
   void apply(){
-    float w=getWidth();
+    float w=getWidth(),sw=slotWidth();
     for(int i=0;i<pages.size();i++){
-      View p=pages.get(i);float d=i-position;
-      p.setTranslationX(d*w);
-      // Pages more than one away never draw.
-      p.setVisibility(Math.abs(d)<1f-1e-3f||i==page?VISIBLE:INVISIBLE);
+      View p=pages.get(i);float x=pageX(i);
+      p.setTranslationX(x);
+      // Only pages that overlap the window draw (a resting page always does).
+      boolean onScreen=x<w-0.5f&&x+sw>0.5f;
+      p.setVisibility(onScreen||shows(i)?VISIBLE:INVISIBLE);
     }
     if(listener!=null)listener.moved(position);
   }
@@ -66,7 +105,7 @@ final class HomePager extends ViewGroup {
 
   /** Settle on a page, keeping the release velocity (pages per second). */
   void settle(int target,float velocity){
-    page=Math.max(0,Math.min(pages.size()-1,target));
+    page=normalize(Math.max(0,Math.min(pages.size()-1,target)));
     spring.tune(PAGE).fling(page,releaseSpeed(page,velocity),()->{if(listener!=null)listener.settled(page);});
   }
   private float releaseSpeed(float target,float velocity){
@@ -80,7 +119,7 @@ final class HomePager extends ViewGroup {
   void settleTo(float target,float velocity,Spring.End end){spring.tune(PAGE).fling(target,releaseSpeed(target,velocity),end);}
 
   void go(int target,boolean animate){
-    page=Math.max(0,Math.min(pages.size()-1,target));
+    page=normalize(Math.max(0,Math.min(pages.size()-1,target)));
     if(animate&&getWidth()>0&&StudioMotion.enabled(getContext()))spring.tune(PAGE).to(page,()->{if(listener!=null)listener.settled(page);});
     else{spring.snap(page);if(listener!=null)listener.settled(page);}
   }

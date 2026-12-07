@@ -10,4 +10,5 @@
   <exclude domain="external" path="workspace/"/>
   <exclude domain="external" path="live-agents.json"/>
     <exclude domain="file" path="glass-wallpaper.png"/>
+    <exclude domain="file" path="wallpaper-source.jpg"/>
 </full-backup-content>

@@ -26,7 +26,8 @@ public class DaylightView extends View {
     super(c,a);
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     light=SunLight.at(System.currentTimeMillis(),TimeZone.getDefault());
-    motion=new DaylightRenderer.Motion(c,new DaylightRenderer.Motion.Host(){
+    // Follows the process's shared driver, as Home's glass does: one tilt sensor, and the same light on both.
+    motion=DaylightRenderer.Motion.follow(c,new DaylightRenderer.Motion.Host(){
       @Override public void frame(){invalidate();}
       @Override public void minute(){
         SunLight.Light l=SunLight.at(System.currentTimeMillis(),TimeZone.getDefault());
@@ -36,7 +37,7 @@ public class DaylightView extends View {
         if(on==fast)return;fast=on;
         if(Build.VERSION.SDK_INT>=35)setRequestedFrameRate(on?120f:REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
       }
-    });
+    },true);
   }
 
   /** True when the system's Home wallpaper is our live wallpaper; then this view is not needed. */

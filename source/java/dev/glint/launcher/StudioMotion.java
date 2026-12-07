@@ -6,9 +6,13 @@ import android.view.*;
 /** Shared motion policy. Honours Android animation settings, battery saver and the Reduced Motion switch. */
 final class StudioMotion {
  static final String HOME_LAUNCH="dev.glint.launcher.HOME_LAUNCH";
- static boolean enabled(Context c){if(c==null)return ValueAnimator.areAnimatorsEnabled();return ValueAnimator.areAnimatorsEnabled()&&!c.getSharedPreferences("appearance",0).getBoolean("reduce_motion",false)&&!c.getSystemService(PowerManager.class).isPowerSaveMode();}
- /** Battery saver keeps essential motion but drops sensors, blur and ambient loops. */
- static boolean rich(Context c){return enabled(c)&&!c.getSystemService(PowerManager.class).isPowerSaveMode();}
+ /**
+  * Essential motion: app open and close, springs, pages, sheets. Off only for Reduce Motion or animations switched off in
+  * Developer options, so battery saver keeps Graceful grow and Reveal from icon graceful.
+  */
+ static boolean enabled(Context c){if(c==null)return ValueAnimator.areAnimatorsEnabled();return ValueAnimator.areAnimatorsEnabled()&&!c.getSharedPreferences("appearance",0).getBoolean("reduce_motion",false);}
+ /** Ambient motion as well (tilt light, weather particles, the finger drop, blur): battery saver drops these. */
+ static boolean rich(Context c){if(!enabled(c))return false;PowerManager pm=c.getSystemService(PowerManager.class);return pm==null||!pm.isPowerSaveMode();}
  static void press(View v){press(v,0.96f);}
  /** Pressed things sink immediately and spring back with a touch of life when released. */
  static void press(View v,float depth){v.setOnTouchListener((view,event)->{if(!enabled(view.getContext()))return false;switch(event.getActionMasked()){case MotionEvent.ACTION_DOWN:Spring.on(view,Spring.SCALE).tune(Spring.PRESS).to(depth);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:Spring.on(view,Spring.SCALE).tune(Spring.RELEASE).to(1);break;}return false;});}

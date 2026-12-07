@@ -64,12 +64,12 @@ final class Welcome {
 
   static void connections(HomeActivity h){
     Overlay.Sheet s=new Overlay.Sheet(h,"Optional features");
-    row(h,s,"Live notifications","Show notifications in the Live panel, widgets and badges.",h.hub.accessGranted(),h::openNotificationAccess);
+    row(h,s,"Live notifications","Show notifications in the Live panel, widgets and badges.",h.hub.accessGranted(),()->MediaAccess.guide(h));
     row(h,s,"Your calendar","Show upcoming events from calendars on this phone.",granted(h,Manifest.permission.READ_CALENDAR),h::requestCalendar);
     row(h,s,"Local weather","Send an approximate location to Open-Meteo for your forecast.",granted(h,Manifest.permission.ACCESS_COARSE_LOCATION),()->h.requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION},PERMS));
     row(h,s,"Screen Time","Use on-device app activity for suggestions and Screen Time.",usage(h),()->{try{h.startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:"+h.getPackageName())));}catch(ActivityNotFoundException e){h.startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}});
     row(h,s,"Live panel in other apps","Use Android Accessibility to place the island over other apps.",EdgeService.enabled(h),()->h.startActivity(EdgeService.settingsIntent()));
-    row(h,s,"Daylight wallpaper","Use Glint’s light and weather on your wallpaper.",DaylightView.liveWallpaperActive(h),h::setLiveWallpaper);
+    row(h,s,"Dynamic wallpaper","Glint’s moving light, behind your apps too.",DaylightView.liveWallpaperActive(h),h::setLiveWallpaper);
     h.show(s);
   }
 

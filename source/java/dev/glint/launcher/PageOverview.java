@@ -266,7 +266,7 @@ final class PageOverview extends Overlay {
     if(i+1<pages.size())h.settingRow(menu,"Move later","",()->{menu.close();move(page,pages.get(i+1));});
     if(!page.visible||visibleCount()>1)h.settingRow(menu,"Delete page…","",()->{
       menu.close();Overlay.Sheet confirm=new Overlay.Sheet(h,"Delete page "+(i+1)+"?");
-      confirm.content.addView(Glint.text(h,"Apps stay installed. Layout & recovery can undo this change.",15,450,Glint.INK2));
+      confirm.content.addView(Glint.text(h,"Apps stay installed. Undo & backups can reverse this change.",15,450,Glint.INK2));
       h.settingRow(confirm,"Delete page","",()->{confirm.close();pages.remove(page);persist();});
       h.settingRow(confirm,"Cancel","",confirm::close);h.show(confirm);
     });

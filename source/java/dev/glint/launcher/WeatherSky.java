@@ -182,12 +182,12 @@ final class WeatherSky extends View {
     boltGlow.setMaskFilter(new BlurMaskFilter(6*density,BlurMaskFilter.Blur.NORMAL));
     boltCore.setStyle(Paint.Style.STROKE);boltCore.setStrokeJoin(Paint.Join.ROUND);boltCore.setStrokeCap(Paint.Cap.ROUND);boltCore.setStrokeWidth(2.2f*density);
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-    motion=StudioMotion.enabled(c);
+    motion=StudioMotion.rich(c);   // the drifting sky is ambient: still in battery saver, as with Reduce Motion
   }
 
   /** Animate only while the screen shows it. */
   void setActive(boolean on){
-    motion=StudioMotion.enabled(getContext());
+    motion=StudioMotion.rich(getContext());
     if(on==active)return;active=on;last=0;
     if(on)postInvalidateOnAnimation();
   }
@@ -222,13 +222,20 @@ final class WeatherSky extends View {
       c.drawPath(bolt,boltGlow);c.drawPath(bolt,boltCore);
     }
     boolean particles=cur.rain>0.03f||cur.snow>0.03f||cur.storm>0.3f;
-    requestRate(anim&&(particles||settling)?120f:-1);
-    if(anim||settling)postInvalidateOnAnimation();
+    // Falling rain and snow, lightning and a changing sky need every frame. Clouds, fog and twinkling stars drift so
+    // slowly (clouds at 0.004 screen-heights a second) that 30 frames a second look the same; a clear daytime sky has
+    // nothing moving at all, so it stops until something changes.
+    boolean drifting=cur.cloud>0.01f||cur.fog>0.01f||cur.stars>0.01f;
+    if(settling||anim&&particles){requestRate(120f);postInvalidateOnAnimation();}
+    else if(anim&&drifting){requestRate(30f);postInvalidateDelayed(DRIFT_MS);}
+    else requestRate(-1);
   }
+  static final long DRIFT_MS=33;
 
+  /** 120 for motion, 30 for the slow drift (a low vote, so the panel may idle down), or -1 for the normal category. */
   void requestRate(float fps){
     if(Build.VERSION.SDK_INT<35||fps==lastFps)return;lastFps=fps;
-    try{setRequestedFrameRate(fps>0?fps:View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL);}catch(Throwable ignored){}
+    try{setRequestedFrameRate(fps>=120f?120f:fps>0?View.REQUESTED_FRAME_RATE_CATEGORY_LOW:View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL);}catch(Throwable ignored){}
   }
 
   void strike(){

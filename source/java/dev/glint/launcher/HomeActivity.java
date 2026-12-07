@@ -40,8 +40,12 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   HomeHistory homeHistory;
   HomeInstalls homeInstalls;
   float launchFocus=1,revealFocus=1;Spring launchSpring;boolean launched;long launchedAt;
-  boolean revealPending,resumed,started;long preparedAt;
+  boolean revealPending,resumed,started;long preparedAt,userPresentAt;
   int stackPageSaved;
+  // ---- Window shape: one page on a phone-width window, a spread of two on a wide one, the fold or hinge between ----
+  Posture posture;Posture.Fold fold;float hingeAngle=Float.NaN;int touchedPage,insetLeft,insetRight;Bundle restoring;View islandSpace;
+  /** The page grid's row count, decided once from a whole-screen window and kept, so a resize never moves an icon. */
+  static final String GRID_ROWS="home_rows_v1";
 
 
   // ============================================================================================
@@ -57,7 +61,17 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(getIntent().getBooleanExtra("export_icons",false))exportIcons();
     stackPageSaved=b!=null?b.getInt("stack",prefs.getInt("stack_page",0)):prefs.getInt("stack_page",0);
     build();
-    homeHistory=new HomeHistory(this);
+    posture=new Posture(this,new Posture.Listener(){
+      @Override public void fold(Posture.Fold f){fold=f;foldChanged();}
+      @Override public void angle(float degrees){hingeAngle=degrees;applyHinge();}
+    });
+    applyOrientation();
+    // A wallpaper changed outside Glint (Android's picker, Daylight chosen as the live wallpaper) is settled as it
+    // happens, while Home is out of sight, so the first frame back already shows the right backdrop.
+    wallpaperColors=(colors,which)->{if((which&android.app.WallpaperManager.FLAG_SYSTEM)!=0&&!destroying)syncBackdrop();};
+    try{android.app.WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperColors,handler);}catch(RuntimeException ignored){}
+    restoring=b;
+    homeHistory=new HomeHistory(this);homeHistory.changed=this::updateHistoryButtons;
     homeDrag=new HomeDrag(this);
     loadApps();
     IntentFilter f=new IntentFilter();f.addAction(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_USER_PRESENT);f.addAction(Intent.ACTION_TIME_CHANGED);f.addAction(Intent.ACTION_TIMEZONE_CHANGED);f.addAction(Intent.ACTION_DATE_CHANGED);
@@ -71,6 +85,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     calendar.start((list,st)->{events=list;calStatus=st;today.update(list,st,light());updateIsland(false);});
     if(locked())prepareReveal();
     if(b==null)handler.postDelayed(()->shortcut(getIntent().getAction()),400);
+    // A recreated Home (a size change it couldn't absorb, or a display-size change) returns to where you were.
+    // A recreation (display size, font size) comes back as it was on its first frame: page, Today, edit mode and any
+    // open Search, Library or folder are restored before anything is drawn, with no entrance animation.
+    if(b!=null)root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){@Override public boolean onPreDraw(){
+      root.getViewTreeObserver().removeOnPreDrawListener(this);restoreState(b);return false;}});
   }
 
   final BroadcastReceiver system=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
@@ -78,7 +97,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     switch(a){
       // Only prepare the unlock reveal while Home is visible. Ordinary app returns restore Home immediately.
       case Intent.ACTION_SCREEN_OFF:if(started){closeAll(false);if(grid!=null)setEditing(false);prepareReveal();}break;
-      case Intent.ACTION_USER_PRESENT:handler.post(HomeActivity.this::reveal);break;
+      case Intent.ACTION_USER_PRESENT:userPresentAt=SystemClock.uptimeMillis();handler.post(HomeActivity.this::reveal);break;
       case Intent.ACTION_TIMEZONE_CHANGED:{Context app=getApplicationContext();if(ICloudSync.connected(app))try{ICloudSync.SYNC.execute(()->ICloudSync.syncNow(app,false));}catch(Exception ignored){}if(resumed)refreshAll(false);break;}
       default:if(resumed){refreshAll(false);}
     }
@@ -90,14 +109,19 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     IconPacks.clear();Squircle.clear();loadApps();refreshIcons();
   }};
 
-  @Override protected void onStart(){super.onStart();started=true;widgets.start();ICloudSync.maybeSync(this,10*60000L);}
+  @Override protected void onStart(){super.onStart();started=true;widgets.start();ICloudSync.maybeSync(this,10*60000L);if(posture!=null)posture.start();}
   @Override protected void onStop(){
-    super.onStop();started=false;widgets.stop();setEditing(false);if(homeHistory!=null)homeHistory.flush();launchCard.finish();handler.removeCallbacks(dropCard);
+    super.onStop();started=false;widgets.stop();setEditing(false);if(posture!=null)posture.stop();if(homeHistory!=null)homeHistory.flush();launchCard.finish();handler.removeCallbacks(dropCard);
     PowerManager pm=getSystemService(PowerManager.class);
     if(pm!=null&&!pm.isInteractive()){closeAll(false);setEditing(false);prepareReveal();}
   }
   @Override protected void onResume(){
     super.onResume();resumed=true;
+    // The hinge sensor registers after the first frame too (a binder call), like the rest of the return's system work.
+    if(posture!=null)Choreographer.getInstance().postFrameCallback(t->handler.post(()->{if(resumed)posture.hinge(true);}));
+    // Unlocked straight into an app (a notification, the camera) and only now coming Home: that was not an unlock to
+    // Home, so there is nothing to arrive. Home is simply there, still, with no replayed arrival and no haptic.
+    if(revealPending&&userPresentAt>preparedAt&&SystemClock.uptimeMillis()-userPresentAt>1500&&!locked())settleReveal();
     // Restore before loading apps or refreshing cards, so the first return frame is already clear.
     if(!revealPending)returnFromApp();
     loadApps();handler.post(revealInstalls);
@@ -107,10 +131,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(glassMotion!=null)glassMotion.setActive(true);
     if(todayView!=null)todayView.setActive(true);
     island.visible(true);island.setExpanded(false,false);
-    refreshAll(false);syncWorkspaceUpdates();hub.ensureBound();WeatherFeed.refresh(this,false);WatchLink.ensure(this);
+    refreshAll(false);syncWorkspaceUpdates();
     if(calStatus!=null&&calStatus.permission!=calendar.permitted()){calendar.stop();calendar.start((list,st)->{events=list;calStatus=st;today.update(list,st,light());updateIsland(false);});}
-    syncBackdrop();
-    root.post(this::centerWallpaper);
+    // Binder calls (wallpaper info and id, wallpaper offsets, service binds) wait until the first return frame is out:
+    // the frame callback runs in that frame, and its post runs once the frame has been drawn.
+    Choreographer.getInstance().postFrameCallback(t->handler.post(()->{if(!resumed)return;syncBackdrop();centerWallpaper();hub.refreshAccess();hub.ensureBound();WeatherFeed.refresh(this,false);WatchLink.ensure(this);}));
     handler.removeCallbacks(minute);handler.postDelayed(minute,msToNextMinute());
     handler.removeCallbacks(islandCycle);handler.postDelayed(islandCycle,6000);
     weatherLive();
@@ -122,7 +147,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     handler.postDelayed(()->{if(revealPending&&resumed&&!locked())reveal();},900);
   }
   @Override protected void onPause(){
-    super.onPause();resumed=false;syncWorkspaceUpdates();endEdgePreview();
+    super.onPause();resumed=false;syncWorkspaceUpdates();endEdgePreview();if(posture!=null)posture.hinge(false);
     handler.removeCallbacks(revealInstalls);handler.removeCallbacks(offerSilentNavigation);
     if(homeDrag!=null)homeDrag.clear();
     if(liquid!=null)liquid.cancel();
@@ -137,8 +162,36 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){penHover.clear();penEdge.stop();}if(focus){handler.post(this::reveal);NavigationSetup.schedule(this);}}
   final Runnable offerSilentNavigation=()->NavigationSetup.maybeOffer(this);
-  @Override protected void onSaveInstanceState(Bundle s){super.onSaveInstanceState(s);s.putInt("stack",stack.page);}
+  @Override protected void onSaveInstanceState(Bundle s){
+    super.onSaveInstanceState(s);s.putInt("stack",stack.page);
+    // Everything you'd notice losing if Home were rebuilt: where you were, what was open and what you'd typed.
+    s.putInt("home_page",touchedPage);s.putBoolean("home_today",homePos<-0.5f);s.putBoolean("home_editing",editingHome);
+    Overlay top=open.isEmpty()?null:open.get(open.size()-1);
+    if(top instanceof SearchPanel){s.putString("home_overlay","search");s.putString("home_query",((SearchPanel)top).field.getText().toString());}
+    else if(top instanceof LibraryPanel)s.putString("home_overlay","library");
+    else if(top instanceof Overlay.Folder&&openFolderPkg!=null){s.putString("home_overlay","folder");s.putString("home_folder",openFolderPkg);}
+  }
+  String openFolderPkg;
+  /** Puts Home back as it was before a recreation: page, Today View, edit mode, and an open search, folder or Library. */
+  void restoreState(Bundle b){
+    if(isFinishing()||pager==null)return;
+    restoring=null;
+    int page=Math.max(0,Math.min(grids.size()-1,b.getInt("home_page",0)));touchedPage=page;
+    if(b.getBoolean("home_today",false)){pager.spring.snap(-1);}
+    else pager.go(page,false);
+    if(b.getBoolean("home_editing",false))setEditing(true);
+    String overlay=b.getString("home_overlay");
+    if("search".equals(overlay)){openSearch(false);String q=b.getString("home_query","");if(search!=null){if(!q.isEmpty()){search.field.setText(q);search.field.setSelection(q.length());}search.focusField();}}
+    else if("library".equals(overlay))openLibrary(false);
+    else if("folder".equals(overlay)){String pkg=b.getString("home_folder");if(pkg!=null)openFolder(pkg,null);}
+    if(overlay!=null&&!open.isEmpty())open.get(open.size()-1).progress.snap(1);   // already open, not opening
+  }
+  boolean destroying;android.app.WallpaperManager.OnColorsChangedListener wallpaperColors;
   @Override protected void onDestroy(){
+    destroying=true;
+    // Overlays' onClosed hooks remove their LiveHub listeners and revert unconfirmed previews.
+    try{closeAll(false);}catch(RuntimeException ignored){}
+    try{if(wallpaperColors!=null)android.app.WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperColors);}catch(RuntimeException ignored){}
     if(homeHistory!=null)homeHistory.close();
     WeatherFeed.unlisten(stackWeatherListener);
     try{unregisterReceiver(system);}catch(Exception ignored){}try{unregisterReceiver(packages);}catch(Exception ignored){}
@@ -243,11 +296,25 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   View iconFor(String pkg){
     for(int i=0;i<dock.getChildCount();i++){View cell=dock.getChildAt(i);if(pkg.equals(cell.getTag()))return ((ViewGroup)cell).getChildAt(0);}
     if(homePos<-0.5f)return null;
-    AppGrid g=currentGrid();if(g==null)return null;
-    for(int i=0;i<g.tiles.size();i++)if(g.items.get(i).pkg.equals(pkg)&&i<g.capacity())return g.tiles.get(i).icon;
+    for(int p=0;p<grids.size();p++){
+      if(!(p==(pager==null?0:pager.page)||pager!=null&&pager.span>1&&pager.shows(p)))continue;
+      AppGrid g=grids.get(p);
+      for(int i=0;i<g.tiles.size();i++)if(g.items.get(i).pkg.equals(pkg)&&i<g.capacity())return g.tiles.get(i).icon;
+    }
     return null;
   }
-  AppGrid currentGrid(){int i=pager==null?0:pager.page;return i>=0&&i<grids.size()?grids.get(i):grid;}
+  AppGrid currentGrid(){
+    int i=pager==null?0:pager.page;
+    if(pager!=null&&pager.span>1&&pager.shows(touchedPage))i=touchedPage;
+    return i>=0&&i<grids.size()?grids.get(i):grid;
+  }
+  /** The grid under a screen point, among the pages showing now (a spread shows two). */
+  AppGrid gridAt(float rawX){
+    if(pager==null||pager.span<2)return currentGrid();
+    int[] at=new int[2];pager.getLocationOnScreen(at);
+    int i=pager.pageAt(rawX-at[0]);
+    return i>=0&&i<grids.size()?grids.get(i):currentGrid();
+  }
 
   String iconsShown;
   final Runnable minute=new Runnable(){public void run(){
@@ -267,13 +334,18 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     root.setBackgroundColor(Color.TRANSPARENT);
     if(!prefs.getBoolean("system_wallpaper",false)&&!DaylightView.liveWallpaperActive(this)){daylight=new DaylightView(this);root.addView(daylight,new FrameLayout.LayoutParams(-1,-1));}
     stage=new GestureStage(this);root.addView(stage,new FrameLayout.LayoutParams(-1,-1));
-    if(LiquidGlass.available())glassMotion=new DaylightRenderer.Motion(this,new DaylightRenderer.Motion.Host(){
+    // The glass follows the same driver as the in-window light (one sensor, the same tilt, reveal and clock), and keeps
+    // following it when the light behind is the live wallpaper or a photo.
+    if(LiquidGlass.available())glassMotion=DaylightRenderer.Motion.follow(this,new DaylightRenderer.Motion.Host(){
       @Override public void frame(){updateGlass();}
       // While the light moves (tilt, reveal) the glass re-shades every frame: ask for the panel's top rate so it
       // tracks the phone at 120 Hz instead of whatever rate Home happened to be idling at.
       @Override public void fast(boolean on){LiquidGlass.fast(on);}
       @Override public void minute(){updateGlass();}
     },false);
+    // Once Home's first frame is out and the thread idles: compile the finger drop for the first touch, and the glass's
+    // light if the first frame didn't need it (a photo wallpaper), instead of paying for either inside a frame.
+    root.post(()->Looper.myQueue().addIdleHandler(()->{LiquidGlass.warm();if(liquid!=null)liquid.warm();return false;}));
     root.addOnLayoutChangeListener((v,l1,t1,r1,b1,l0,t0,r0,b0)->updateGlass());
     // A drop of liquid glass under the finger that bends the live Home screen (see LiquidTouch).
     if(LiquidTouch.supported())liquid=new LiquidTouch(root,new LiquidTouch.Host(){
@@ -297,7 +369,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     int side=Glint.dp(this,20);
 
     // Island space (the island itself floats above the stage so it stays sharp while Home recedes).
-    View islandSpace=new View(this);column.addView(islandSpace,new LinearLayout.LayoutParams(-1,Glint.dp(this,44+12)));
+    islandSpace=new View(this);column.addView(islandSpace,new LinearLayout.LayoutParams(-1,Glint.dp(this,44+12)));
 
     // Pages: the first holds the Smart Stack above its apps; the rest are apps only.
     pager=new HomePager(this);pager.listener=new HomePager.Listener(){
@@ -305,7 +377,16 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       @Override public void settled(int page){pagesSettled();}
     };
     column.addView(pager,new LinearLayout.LayoutParams(-1,0,1));
-    pager.addOnLayoutChangeListener((v,l1,t1,r1,b1,l0,t0,r0,b0)->{if(b1-t1!=b0-t0||r1-l1!=r0-l0)v.post(()->sizePages(v.getWidth(),v.getHeight()));});
+    pager.addOnLayoutChangeListener((v,l1,t1,r1,b1,l0,t0,r0,b0)->{if(b1-t1!=b0-t0||r1-l1!=r0-l0)sizeDirty=true;});
+    // A new window size (rotation, fold, split screen) is fitted before anything is drawn: the pages are sized in the
+    // same traversal and the stale frame is skipped, so the first frame at the new size is already the final one.
+    pager.getViewTreeObserver().addOnPreDrawListener(()->{
+      if(!sizeDirty){sizeSkips=0;return true;}
+      sizeDirty=false;if(pager.getWidth()>0)sizePages(pager.getWidth(),pager.getHeight());
+      boolean again=sizeDirty||pager.isLayoutRequested()||root.isLayoutRequested();
+      if(again&&sizeSkips<3){sizeSkips++;return false;}   // never more than a few frames, whatever keeps asking
+      sizeSkips=0;return true;
+    });
     page0=new LinearLayout(this);page0.setOrientation(LinearLayout.VERTICAL);page0.setClipChildren(false);page0.setClipToPadding(false);
     stackFrame=new FrameLayout(this);stackFrame.setClipChildren(false);
     page0.addView(stackFrame,new LinearLayout.LayoutParams(-1,Glint.dp(this,206)));
@@ -321,7 +402,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     stackFrame.addView(stack,sp);
     // iPhone's stack indicator: small vertical dots just right of the widget.
     dots=new StackDots(this);stackFrame.addView(dots,new FrameLayout.LayoutParams(Glint.dp(this,12),Glint.dp(this,60)));
-    stack.listener=(page,pos)->{dots.position(pos);weatherLive();};
+    stack.listener=(page,pos)->{dots.position(pos);weatherLive();
+      // The island leaves out what the stack is showing (music, notifications); once the stack settles elsewhere, it's back.
+      if(island!=null&&Math.abs(pos-page)<0.001f&&page!=islandStackPage){islandStackPage=page;updateIsland(false);}};
     stack.holdListener=this::holdStack;
     stack.addOnLayoutChangeListener((v,l,t,r,bb,ol,ot,or,ob)->{v.setSystemGestureExclusionRects(java.util.Collections.singletonList(new Rect(0,0,r-l,Math.min(bb-t,Glint.dp(this,190)))));positionStackBadge();});
     stack.page=stackPageSaved;buildStack();
@@ -355,24 +438,40 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     island=new IslandView(this);island.expandOnArrival=false;   // on Home, news rolls into the panel instead of covering the widgets
     FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);ip.leftMargin=ip.rightMargin=Glint.dp(this,25);root.addView(island,ip);
     island.setOnClickListener(v->{IslandView.State st=island.state;if(st!=null&&st.key.startsWith("wx:"))launch("@weather",v);else openFeed();});
-    island.setOnLongClickListener(v->{LiveHub.Media m=hub.media();if(m!=null&&m.controller!=null){if(m.playing)m.controller.getTransportControls().pause();else m.controller.getTransportControls().play();Haptics.confirm(v);return true;}return false;});
+    island.setOnLongClickListener(v->{LiveHub.Media m=hub.media();if(m==null)return false;if(m.playing)hub.pause();else hub.play();Haptics.confirm(v);return true;});
 
     // Edit bar (replaces the island while rearranging)
-    editBar=new LinearLayout(this);editBar.setGravity(Gravity.CENTER_VERTICAL);editBar.setPadding(Glint.dp(this,25),0,Glint.dp(this,25),0);editBar.setVisibility(View.INVISIBLE);
+    editBar=new LinearLayout(this){
+      // Done always keeps its full size. On a narrow phone (or with large text) the bar gives way instead: first its
+      // edges tighten and "Widget" becomes a "+", then the Wallpaper shortcut steps aside (it is also in Settings).
+      @Override protected void onMeasure(int ws,int hs){
+        int avail=MeasureSpec.getSize(ws),level=0;
+        if(MeasureSpec.getMode(ws)!=MeasureSpec.UNSPECIFIED)while(level<2&&editBarNeeds(level)>avail)level++;
+        if(level!=editLevel)editLevel(level);
+        super.onMeasure(ws,hs);
+      }
+    };
+    editBar.setGravity(Gravity.CENTER_VERTICAL);editBar.setPadding(Glint.dp(this,25),0,Glint.dp(this,25),0);editBar.setVisibility(View.INVISIBLE);
     TextView add=Glint.text(this,"Widget",14,620,Glint.INK);Drawable plus=Glyphs.make(this,"plus",Glint.INK);plus.setBounds(0,0,gs,gs);add.setCompoundDrawables(plus,null,null,null);add.setCompoundDrawablePadding(Glint.dp(this,5));
     add.setPadding(Glint.dp(this,14),0,Glint.dp(this,16),0);add.setGravity(Gravity.CENTER);add.setBackground(Glint.glass(this,17,0x2EFFFFFF));add.setContentDescription("Add a widget or apps");add.setOnClickListener(v->widgetGallery());StudioMotion.press(add,0.94f);
-    editBar.addView(add,new LinearLayout.LayoutParams(-2,Glint.dp(this,36)));
-    TextView settings=Glint.text(this,"Settings",14,560,Glint.INK);settings.setGravity(Gravity.CENTER);settings.setPadding(Glint.dp(this,16),0,Glint.dp(this,16),0);settings.setBackground(Glint.glass(this,17,0x1FFFFFFF));settings.setOnClickListener(v->openSettings());StudioMotion.press(settings,0.94f);
-    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-2,Glint.dp(this,36));stp.leftMargin=Glint.dp(this,8);editBar.addView(settings,stp);
+    editBar.addView(add,new LinearLayout.LayoutParams(-2,Glint.dp(this,36)));editWidget=add;
+    // Settings is a gear here, leaving room for Undo and Redo while you rearrange.
+    ImageView settings=new ImageView(this);settings.setImageDrawable(Glyphs.make(this,"gear",Glint.INK));settings.setPadding(Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10));
+    settings.setContentDescription("Settings");settings.setTooltipText("Settings");settings.setBackground(Glint.glass(this,18,0x1FFFFFFF));settings.setOnClickListener(v->openSettings());StudioMotion.press(settings);
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));stp.leftMargin=Glint.dp(this,8);editBar.addView(settings,stp);
     ImageView wallpaper=new ImageView(this);wallpaper.setImageDrawable(Glyphs.make(this,"photo",Glint.INK));
     wallpaper.setPadding(Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10),Glint.dp(this,10));
     wallpaper.setContentDescription("Wallpaper");wallpaper.setTooltipText("Wallpaper");
     wallpaper.setBackground(Glint.glass(this,18,0x1FFFFFFF));wallpaper.setOnClickListener(v->openWallpaper());StudioMotion.press(wallpaper);
-    LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));wp.leftMargin=Glint.dp(this,5);editBar.addView(wallpaper,wp);
+    LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));wp.leftMargin=Glint.dp(this,5);editBar.addView(wallpaper,wp);editWallpaper=wallpaper;
+    undoButton=historyButton(false);redoButton=historyButton(true);
+    LinearLayout.LayoutParams up=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));up.leftMargin=Glint.dp(this,5);editBar.addView(undoButton,up);
+    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(Glint.dp(this,44),Glint.dp(this,44));rp.leftMargin=Glint.dp(this,4);editBar.addView(redoButton,rp);redoButton.setVisibility(View.GONE);
+    LinearLayout.LayoutParams gap=new LinearLayout.LayoutParams(Glint.dp(this,8),1);editBar.addView(new View(this),gap);
     editBar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
     TextView done=Glint.text(this,"Done",14,700,0xFF0A0A0C);done.setGravity(Gravity.CENTER);done.setPadding(Glint.dp(this,18),0,Glint.dp(this,18),0);
     GradientDrawable doneBg=new GradientDrawable();doneBg.setColor(0xF2FFFFFF);doneBg.setCornerRadius(Glint.dp(this,18));done.setBackground(doneBg);done.setOnClickListener(v->setEditing(false));StudioMotion.press(done,0.94f);
-    editBar.addView(done,new LinearLayout.LayoutParams(-2,Glint.dp(this,36)));
+    editBar.addView(done,new LinearLayout.LayoutParams(-2,Glint.dp(this,36)));editDone=done;
     FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(-1,Glint.dp(this,44),Gravity.TOP);root.addView(editBar,ep);
 
     todayView.setVisibility(View.INVISIBLE);stage.addView(todayView,new FrameLayout.LayoutParams(-1,-1));
@@ -385,9 +484,12 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
     root.setOnApplyWindowInsetsListener((v,in)->{
       android.graphics.Insets s=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-      column.setPadding(0,s.top,0,s.bottom+Glint.dp(this,6));bottomInset=s.bottom;
+      // A side navigation bar or cutout (landscape tablets, some foldables) keeps clear of the pages and dock too.
+      insetLeft=s.left;insetRight=s.right;
+      column.setPadding(s.left,s.top,s.right,s.bottom+Glint.dp(this,6));bottomInset=s.bottom;
       FrameLayout.LayoutParams il=(FrameLayout.LayoutParams)island.getLayoutParams();il.topMargin=s.top+Glint.dp(this,4);island.setLayoutParams(il);
-      FrameLayout.LayoutParams el=(FrameLayout.LayoutParams)editBar.getLayoutParams();el.topMargin=s.top+Glint.dp(this,4);editBar.setLayoutParams(el);
+      FrameLayout.LayoutParams el=(FrameLayout.LayoutParams)editBar.getLayoutParams();el.topMargin=s.top+Glint.dp(this,4);el.leftMargin=s.left;el.rightMargin=s.right;editBar.setLayoutParams(el);
+      centerChrome(hingeX);
       return in;});
     loadPages();
   }
@@ -397,9 +499,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   /** Schedule only the visible, populated sky. Page and overlay changes can both cover it. */
   void weatherLive(){
     boolean visible=stackWeather!=null&&resumed&&stack.page>=0&&stack.page<stackPages.size()
-        &&"weather".equals(stackPages.get(stack.page))&&stackHome>=0&&Math.abs(homePos-stackHome)<0.5f&&open.isEmpty()
+        &&"weather".equals(stackPages.get(stack.page))&&stackHome>=0&&pageShown(stackHome)&&open.isEmpty()
         &&stackWeather.n!=null&&stackWeather.n.valid();
-    boolean on=visible&&StudioMotion.enabled(this);
+    boolean on=visible&&StudioMotion.rich(this);
     if(on==weatherTicking)return;
     weatherTicking=on;
     if(on)Choreographer.getInstance().postFrameCallback(weatherFrame);
@@ -407,7 +509,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   final Choreographer.FrameCallback weatherFrame=new Choreographer.FrameCallback(){public void doFrame(long t){
     if(!weatherTicking)return;
-    if(!StudioMotion.enabled(HomeActivity.this)){weatherLive();return;}
+    if(!StudioMotion.rich(HomeActivity.this)){weatherLive();return;}
     todayView.tt=(t-todayView.base)/1e9;stackWeather.invalidate();
     Choreographer.getInstance().postFrameCallbackDelayed(this,30);
   }};
@@ -543,7 +645,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
     if(request==PICK_PHOTO){
-      if(result==RESULT_OK&&data!=null&&data.getData()!=null)GlassWallpaper.choose(this,data.getData(),ok->{if(ok){syncBackdrop();toast("Wallpaper set");}else toast("Couldn't use that photo");});
+      // Framed first, as on iPhone: zoom, move, extend, then choose Home, Lock or both.
+      if(result==RESULT_OK&&data!=null&&data.getData()!=null){if(editingHome)setEditing(false);show(new WallpaperEditor(this,data.getData()));}
       return;
     }
     if(request==PICK_WALLPAPER){
@@ -583,6 +686,25 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       cell.setOnTouchListener((v,e)->{if(!StudioMotion.enabled(v.getContext()))return false;int a=e.getActionMasked();if(a==MotionEvent.ACTION_DOWN)AppGrid.press(icon,true);else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)AppGrid.press(icon,false);return false;});
       dock.addView(cell,new LinearLayout.LayoutParams(0,Glint.dp(this,64),1));
     }
+    shapeDock();
+  }
+  /**
+   * The dock on a wide window is a capsule sized to its apps, centered, as on iPad. Across a hinge it keeps the full
+   * width but leaves the hinge empty, so no icon sits on the fold.
+   */
+  void shapeDock(){
+    if(dock==null||pager==null)return;
+    int n=dock.getChildCount();
+    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)dock.getLayoutParams();if(lp==null)return;
+    int margin=Glint.dp(this,10);int width=-1;
+    if(hingeX>0&&n>1){
+      // Every dock child stays an app cell (drag and badges rely on it): the first cell past the hinge carries the gap.
+      int gap=fold!=null&&fold.occluding()?fold.bounds.width()+Glint.dp(this,24):Glint.dp(this,40);
+      LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)dock.getChildAt((n+1)/2).getLayoutParams();cp.leftMargin=gap;
+    }else if(wideWindow()&&n>0){
+      width=Math.min(root.getWidth()-insetLeft-insetRight-2*margin,n*Glint.dp(this,92)+Glint.dp(this,24));
+    }
+    lp.width=width;lp.gravity=Gravity.CENTER_HORIZONTAL;lp.leftMargin=lp.rightMargin=width>0?0:margin;dock.setLayoutParams(lp);
   }
   ArrayList<String> dockApps(){
     ArrayList<String> out=new ArrayList<>();
@@ -668,7 +790,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     }
     attachPages();
     if(pager.position>grids.size()-1)pager.go(grids.size()-1,false);
-    if(pitch>0)for(int i=0;i<grids.size();i++)grids.get(i).maxRows=Math.max(1,pager.getHeight()/pitch-(i==stackHome?stackRows():0));
+    if(pitch>0){int rows=gridRows(pager.getHeight());for(int i=0;i<grids.size();i++)grids.get(i).maxRows=Math.max(1,rows-(i==stackHome?stackRows():0));}
     fitPages();
     if(hub!=null)updateBadges();
   }
@@ -676,7 +798,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   /** A grid of apps for one page, sized like the others so rows line up across pages. */
   AppGrid newGrid(){
     AppGrid g=new AppGrid(this,this);g.rowPitch=pitch>0?pitch:Glint.dp(this,96);
-    if(pitch>0)g.maxRows=Math.max(1,(pager.getHeight()/pitch)-(grids.size()==stackHome?stackRows():0));
+    if(pitch>0){g.maxRows=Math.max(1,gridRows(pager.getHeight())-(grids.size()==stackHome?stackRows():0));g.setIconSize(fittedIcon(pitch),labelsShown()&&pitch>=fittedIcon(pitch)+Glint.dp(this,22));}
     return g;
   }
   FrameLayout gridHolder(AppGrid g){
@@ -701,7 +823,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(prefs.getBoolean("stack_below_apps",false))stackFrame.bringToFront();else if(owner!=null)owner.bringToFront();
     for(int i=0;i<grids.size();i++)views.add(i==stackHome?page0:gridHolder(grids.get(i)));
     pager.setPages(views);
-    pageDots.count=grids.size();pageDots.setVisibility(grids.size()>1?View.VISIBLE:View.INVISIBLE);pageDots.invalidate();
+    pageDots.count=dotCount();pageDots.setVisibility(dotCount()>1?View.VISIBLE:View.INVISIBLE);pageDots.invalidate();
+    if(pager.getWidth()>0)layoutSpread(pager.getWidth());   // a second page turns a centred page into a spread
     pagerMoved(pager.position);
   }
 
@@ -711,24 +834,306 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
    * icons to the bottom of the second's, aligned to the icon columns like an iPhone widget.
    */
   int stackRows(){return prefs.getInt("home_stack_rows",2)==3?3:2;}
+  boolean sizeDirty;int sizeSkips;
   void sizePages(int w,int h){
     if(w<=0||h<=0)return;
-    int rows=Math.max(4,(int)(h/(float)Glint.dp(this,96)));int next=h/rows;
-    int icon=grid.iconPx,cell=(w-Glint.dp(this,20))/4,side=Glint.dp(this,10)+(cell-icon)/2;
+    // Chrome changed: let the pager take its new height, then size again (a no-op change ends the loop).
+    if(fitChrome()){sizeDirty=true;pager.requestLayout();return;}   // the chrome moved: size the pages again before drawing
+    layoutSpread(w);
+    int rows=gridRows(h);
+    // Rows share the page height evenly, as before; a tall window spreads them out no further than a comfortable rhythm.
+    int next=Math.min(h/rows,Glint.dp(this,124));
+    int slot=pager.slotWidth();
+    int icon=fittedIcon(next),cell=(slot-Glint.dp(this,20))/4,side=Glint.dp(this,10)+(cell-icon)/2;
     int iconTop=Math.max(Glint.dp(this,2),(next-icon-Glint.dp(this,25))/2);
     LinearLayout.LayoutParams fl=(LinearLayout.LayoutParams)stackFrame.getLayoutParams();fl.height=next*stackRows();stackFrame.setLayoutParams(fl);
     FrameLayout.LayoutParams sl=(FrameLayout.LayoutParams)stack.getLayoutParams();sl.leftMargin=sl.rightMargin=side;sl.topMargin=iconTop;sl.height=next*(stackRows()-1)+icon;stack.setLayoutParams(sl);
     if(moveStack!=null){moveStack.setLayoutParams(new FrameLayout.LayoutParams(sl));((WidgetCorner)((FrameLayout)moveStack).getChildAt(1)).large=stackRows()==3;}
     FrameLayout.LayoutParams dl=(FrameLayout.LayoutParams)dots.getLayoutParams();dl.gravity=Gravity.RIGHT|Gravity.TOP;dl.rightMargin=0;dl.width=side;dl.topMargin=iconTop;dl.height=next*(stackRows()-1)+icon;dots.setLayoutParams(dl);
     boolean changed=next!=pitch;pitch=next;
-    for(int i=0;i<grids.size();i++){AppGrid g=grids.get(i);g.rowPitch=next;g.maxRows=i==stackHome?rows-stackRows():rows;g.requestLayout();}
+    for(int i=0;i<grids.size();i++){AppGrid g=grids.get(i);g.rowPitch=next;g.maxRows=i==stackHome?rows-stackRows():rows;g.setIconSize(icon,labelsShown()&&next>=icon+labelRoom(22));g.requestLayout();}
     if(changed)fitPages();
   }
+  /**
+   * A short window (a tablet or unfolded screen on its side) gives the pages more height by tightening the space above
+   * them and the dock below. A phone, upright, keeps exactly its usual spacing. True if anything changed.
+   */
+  boolean fitChrome(){
+    if(root==null||root.getHeight()<=0||islandSpace==null)return false;
+    boolean tight=root.getHeight()/getResources().getDisplayMetrics().density<720;
+    // Tight still leaves the 44dp edit bar its height, so its buttons never sit on the stack while you rearrange.
+    int space=Glint.dp(this,tight?46:56),dockMin=Glint.dp(this,tight?74:84),dockPad=Glint.dp(this,tight?5:10),pillGap=Glint.dp(this,tight?6:12);
+    boolean changed=false;
+    LinearLayout.LayoutParams il=(LinearLayout.LayoutParams)islandSpace.getLayoutParams();
+    if(il.height!=space){il.height=space;islandSpace.setLayoutParams(il);changed=true;}
+    if(dock.getMinimumHeight()!=dockMin||dock.getPaddingTop()!=dockPad){dock.setMinimumHeight(dockMin);dock.setPadding(dock.getPaddingLeft(),dockPad,dock.getPaddingRight(),dockPad);changed=true;}
+    LinearLayout.LayoutParams pr=(LinearLayout.LayoutParams)pillRow.getLayoutParams();
+    if(pr.bottomMargin!=pillGap){pr.bottomMargin=pillGap;pr.topMargin=tight?Glint.dp(this,2):Glint.dp(this,4);pillRow.setLayoutParams(pr);changed=true;}
+    return changed;
+  }
+  /**
+   * The grid's rows. Decided once, the first time Home fills a whole screen, then kept: a shorter window (landscape,
+   * split screen, a fold, a different navigation bar) scales the rows to fit instead of pushing icons to other pages.
+   */
+  int gridRows(int pagerHeight){
+    int saved=prefs.getInt(GRID_ROWS,0);if(saved>=3)return saved;
+    int room=pagerHeight;
+    if(getResources().getConfiguration().smallestScreenWidthDp>=600&&root!=null&&root.getHeight()>0){
+      // A screen that turns (tablet, unfolded inner screen): rows must also fit on its side, as Launcher3 sizes its
+      // grid, so turning it never squeezes them. Same chrome, short side for height.
+      try{Rect max=getWindowManager().getMaximumWindowMetrics().getBounds();room=Math.min(room,Math.min(max.width(),max.height())-(root.getHeight()-pagerHeight));}catch(Throwable ignored){}
+    }
+    int fit=Math.max(4,(int)(room/(float)Glint.dp(this,96)));
+    // Never fewer rows than the pages you already have use: an upgrade (or a first run on a turned screen) scales the
+    // rows to fit rather than moving a single icon.
+    fit=Math.max(fit,rowsInUse());
+    if(wholeScreen())prefs.edit().putInt(GRID_ROWS,fit).apply();
+    return fit;
+  }
+  int rowsInUse(){
+    int need=0;
+    for(int i=0;i<grids.size();i++){AppGrid g=grids.get(i);int last=g.items.size();while(last>0&&g.items.get(last-1).empty())last--;need=Math.max(need,(last+3)/4+(i==stackHome?stackRows():0));}
+    return need;
+  }
+  boolean rowsDecided(){return prefs.getInt(GRID_ROWS,0)>=3;}
+  /** Home fills its display (not split screen, a freeform window or a moment mid-resize). */
+  boolean wholeScreen(){
+    if(isInMultiWindowMode())return false;
+    try{Rect now=getWindowManager().getCurrentWindowMetrics().getBounds(),max=getWindowManager().getMaximumWindowMetrics().getBounds();return now.width()>=max.width()*0.98f&&now.height()>=max.height()*0.98f;}catch(Throwable t){return true;}
+  }
+  /** The icon for a row pitch: the chosen size when it fits with its label, smaller when rows are tight. */
+  int fittedIcon(int rowPitch){
+    int chosen=Glint.dp(this,iconDp());
+    int room=rowPitch-labelRoom(26);   // a label and its gap, at the current text size
+    if(room>=chosen)return chosen;
+    if(room>=Glint.dp(this,32))return room;   // names you turned on stay: the icons shrink a little first
+    return Math.max(Glint.dp(this,30),rowPitch-Glint.dp(this,12));   // too short for names at all
+  }
+  /** A label line (11.5sp) and its gap, in px: {@code baseDp} at normal text size, more with larger text. */
+  int labelRoom(int baseDp){
+    float scale=getResources().getConfiguration().fontScale,d=getResources().getDisplayMetrics().density;
+    return Glint.dp(this,baseDp)+Math.round(Math.max(0f,scale-1f)*11.5f*1.25f*d);
+  }
+  /** Icon size in dp, chosen separately for phone-width and spread-width windows. */
+  float iconDp(){
+    SharedPreferences a=getSharedPreferences("appearance",0);
+    int size=wideWindow()?a.getInt("icon_size_wide",a.getInt("icon_size",1)):a.getInt("icon_size",1);
+    return size==0?54:size==2?66:60;
+  }
+  /** Tablet-width or unfolded: 600dp or more across. */
+  boolean wideWindow(){
+    int w=pager!=null&&pager.getWidth()>0?pager.getWidth():root!=null?root.getWidth():0;
+    return w>0&&w/getResources().getDisplayMetrics().density>=600;
+  }
+  boolean labelsShown(){return getSharedPreferences("appearance",0).getBoolean("icon_labels",true);}
+
+  // ---------------- The spread and the fold ----------------
+
+  /** A wide window shows two pages at once; the gutter between them sits on the fold or hinge when there is one. */
+  static final int MIN_SPREAD_PAGE_DP=360;
+  void layoutSpread(int w){
+    float d=getResources().getDisplayMetrics().density;
+    boolean wide=w/d>=600&&grids.size()>0;
+    if(lastWide==null||wide!=lastWide){lastWide=wide;if(dock!=null&&dock.getChildCount()>0){buildDock();updateBadges();}}   // the dock becomes a capsule, or full width again
+    if(!wide){int before=pager.span;pager.spread(1,0,w,0);centerChrome(-1);if(before!=1)spreadChanged();return;}
+    int margin=Glint.dp(this,12),gutter=Glint.dp(this,28),maxSlot=Glint.dp(this,560);
+    // A spread only where each page gets at least a phone's width; narrower wide windows keep one centred page.
+    boolean roomForTwo=(w-2*margin-gutter)/2>=Glint.dp(this,MIN_SPREAD_PAGE_DP);
+    int hingeL=-1,hingeR=-1;
+    // A fold reported for the previous window shape is ignored until Posture reports the new one.
+    Rect window=getWindowManager().getCurrentWindowMetrics().getBounds();
+    if(fold!=null&&fold.vertical()&&Posture.valid(fold.bounds,window.width(),window.height())){
+      int[] at=new int[2];pager.getLocationInWindow(at);
+      hingeL=fold.bounds.left-at[0];hingeR=fold.bounds.right-at[0];
+      if(hingeL<=0||hingeR>=w){hingeL=hingeR=-1;}
+    }
+    int left,slot,gap;
+    if(grids.size()<2&&(hingeL<=0||!fold.occluding())||hingeL<=0&&!roomForTwo){
+      // A single page on a wide screen sits centred at a readable width rather than in half of an empty spread.
+      // A fold line hides nothing, so a lone page stays centred across it, bent or flat: the crease falls between its
+      // middle columns, and unfolding (which passes through half-open) never makes the page jump aside and back.
+      // Only a hinge that hides pixels (a dual-screen gap) keeps the lone page on one side of it.
+      if(homeDrag!=null&&homeDrag.active()&&pager.span>1)return;   // never change shape under a drag
+      slot=Math.min(w-2*margin,Glint.dp(this,600));int before=pager.span;
+      pager.spread(1,(w-slot)/2,slot,w-slot);centerChrome(-1);if(before!=1)spreadChanged();return;
+    }
+    if(homeDrag!=null&&homeDrag.active()&&pager.span<2)return;
+    if(hingeL>0){
+      // Each page fills its own side of the hinge, its inner edge a gutter's half away from it.
+      int half=Math.max(Glint.dp(this,14),fold.occluding()?Glint.dp(this,10):gutter/2);
+      int leftRoom=hingeL-half-margin,rightRoom=w-margin-(hingeR+half);
+      slot=Math.max(1,Math.min(Math.min(leftRoom,rightRoom),maxSlot));
+      left=hingeL-half-slot;gap=(hingeR+half)-(left+slot);
+    }else{
+      slot=Math.max(1,Math.min((w-2*margin-gutter)/2,maxSlot));
+      left=(w-2*slot-gutter)/2;gap=gutter;
+    }
+    int before=pager.span;
+    pager.spread(2,left,slot,gap);
+    centerChrome(hingeL>0?(hingeL+hingeR)/2:-1);
+    if(before!=2)spreadChanged();
+  }
+  /** Moving between one page and a spread: show the page you last touched, and refresh what sizes itself to a page. */
+  void spreadChanged(){
+    if(pager==null)return;
+    int target=Math.max(0,Math.min(grids.size()-1,touchedPage));
+    if(homePos>-0.5f){pager.go(target,false);}
+    pageDots.count=dotCount();pageDots.setVisibility(dotCount()>1?View.VISIBLE:View.INVISIBLE);pageDots.invalidate();
+    buildDock();updateBadges();
+    if(homeDrag!=null&&homeDrag.active())homeDrag.clear();
+    sizeDirty=true;pager.requestLayout();   // the stack's margins and the rows follow the new page width before drawing
+  }
+  int dotCount(){return pager==null||pager.span<2?grids.size():(grids.size()+1)/2;}
+  /** The page shown at rest that holds index i (both pages of a spread). */
+  boolean pageShown(int i){if(homePos<-0.5f)return false;int rest=pager.normalize(Math.max(0,Math.round(homePos)));return i>=rest&&i<rest+pager.span&&Math.abs(homePos-rest)<0.5f;}
+
+  /** Keeps the dock, island and Search pill off a hinge: centered normally, beside the hinge when one splits the screen. */
+  int hingeX=-1;Boolean lastWide;
+  void centerChrome(int hingeCenter){
+    boolean changed=hingeX!=hingeCenter;hingeX=hingeCenter;
+    if(changed&&dock!=null){buildDock();updateBadges();}
+    if(island!=null){
+      FrameLayout.LayoutParams ip=(FrameLayout.LayoutParams)island.getLayoutParams();
+      int side=Glint.dp(this,25);int l=side+insetLeft,r=side+insetRight;
+      if(hingeCenter>0){int w=root.getWidth();int half=Glint.dp(this,20);l=Math.max(l,hingeCenter+half);}   // the live island moves to the right-hand screen
+      else if(wideWindow()){int w=root.getWidth();int max=Glint.dp(this,560);int extra=Math.max(0,(w-l-r-max)/2);l+=extra;r+=extra;}
+      if(ip.leftMargin!=l||ip.rightMargin!=r){ip.leftMargin=l;ip.rightMargin=r;island.setLayoutParams(ip);}
+    }
+    if(searchPill!=null)searchPill.post(this::centerSearchPill);
+    // The widget wall keeps a readable column on a wide screen rather than stretching each card edge to edge.
+    if(todayView!=null&&todayView.scroll!=null&&root!=null){
+      FrameLayout.LayoutParams tl=(FrameLayout.LayoutParams)todayView.scroll.getLayoutParams();
+      int want=wideWindow()?Math.min(root.getWidth(),Glint.dp(this,640)):-1;int lm=0,grav=Gravity.CENTER_HORIZONTAL;
+      android.graphics.Rect book=Overlay.bookFold;
+      if(book!=null&&book.left>Glint.dp(this,200)){   // in book posture, Today reads on the left page, clear of the crease
+        int[] at=new int[2];root.getLocationInWindow(at);int foldL=book.left-at[0];
+        want=Math.min(Glint.dp(this,640),foldL-Glint.dp(this,24));lm=Math.max(0,(foldL-want)/2);grav=Gravity.LEFT;}
+      if(tl.width!=want||tl.leftMargin!=lm||tl.gravity!=grav){tl.width=want;tl.leftMargin=lm;tl.gravity=grav;todayView.scroll.setLayoutParams(tl);}
+    }
+  }
+  void foldChanged(){
+    android.util.Log.i("GlintHome","posture "+(fold==null?"none":fold));
+    if(pager==null)return;
+    if(homeDrag!=null&&homeDrag.active())homeDrag.clear();   // an interrupted drag returns its icon home
+    if(pager.getWidth()>0)sizePages(pager.getWidth(),pager.getHeight());
+    applyTabletop();applyHinge();
+  }
+  /** Follow Android's rotation lock on tablets and unfolded screens; a phone-width Home stays upright, like iPhone. */
+  void applyOrientation(){
+    // NOSENSOR means "the device's natural orientation": upright on a phone, but landscape on a tablet whose Display
+    // size has made it narrower than 600dp. There, Home follows the rotation lock like any other wide screen.
+    boolean phone=getResources().getConfiguration().smallestScreenWidthDp<600&&naturalPortrait();
+    int want=phone?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_NOSENSOR:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    if(getRequestedOrientation()!=want)setRequestedOrientation(want);
+  }
+  boolean naturalPortrait(){
+    try{
+      Rect b=getWindowManager().getMaximumWindowMetrics().getBounds();int r=getDisplay().getRotation();
+      boolean sideways=r==android.view.Surface.ROTATION_90||r==android.view.Surface.ROTATION_270;
+      return (b.height()>=b.width())!=sideways;
+    }catch(RuntimeException e){return true;}
+  }
+  int lastNight=-1;
+  @Override public void onConfigurationChanged(android.content.res.Configuration c){
+    super.onConfigurationChanged(c);
+    applyOrientation();
+    int night=c.uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+    if(lastNight>=0&&night!=lastNight){Squircle.clear();refreshIcons();}   // night-following icon styles change at once
+    lastNight=night;
+    // Overlays anchored to old positions close; everything else relays out in place, so nothing flashes or resets.
+    for(Overlay o:new ArrayList<>(open))if(o instanceof Overlay.IconMenu)o.close();
+    if(homeDrag!=null&&homeDrag.active())homeDrag.clear();
+    root.requestApplyInsets();root.requestLayout();
+    GlassWallpaper.refresh(this,prefs.getBoolean("system_wallpaper",false)&&!DaylightView.liveWallpaperActive(this));
+    sizeDirty=true;   // sized in the next traversal, before it draws (see the pager's pre-draw listener)
+  }
+
+  // ---------------- Postures ----------------
+
+  TabletopGlance glance;View spine;
+  /** The pages' opacity is one product: the page overview hides them, tabletop fades them; nothing else writes it. */
+  float pagesAlpha=1f;boolean pagesHidden;android.animation.ValueAnimator pagesFade;
+  void applyPagesAlpha(){if(pager!=null)pager.setAlpha(pagesHidden?0f:pagesAlpha);}
+  void fadePages(float to,Runnable end){
+    if(pagesFade!=null)pagesFade.cancel();
+    pagesFade=android.animation.ValueAnimator.ofFloat(pagesAlpha,to).setDuration(to<pagesAlpha?160:220);
+    // One driver for both, so the glance and the pages always add up to one screen (never both at full strength).
+    pagesFade.addUpdateListener(a->{pagesAlpha=(Float)a.getAnimatedValue();applyPagesAlpha();if(glance!=null)glance.setAlpha(1f-pagesAlpha);});
+    pagesFade.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;
+      @Override public void onAnimationCancel(android.animation.Animator a){cancelled=true;}
+      @Override public void onAnimationEnd(android.animation.Animator a){if(!cancelled&&end!=null)end.run();}});
+    pagesFade.start();
+  }
+  boolean tabletop(){return glance!=null&&glance.getVisibility()==View.VISIBLE&&fold!=null&&fold.tabletop();}
+  /**
+   * Tabletop (half-open, fold across): the upper half becomes a glance (time, what's playing), the flat lower half
+   * keeps the controls and the dock. Pages stay as they are and come back the moment the phone opens flat.
+   */
+  void applyTabletop(){
+    boolean on=fold!=null&&fold.tabletop()&&stage!=null;
+    if(on){
+      if(glance==null){glance=new TabletopGlance(this);stage.addView(glance,new FrameLayout.LayoutParams(-1,-1));}
+      int[] at=new int[2];stage.getLocationInWindow(at);
+      glance.place(fold.bounds.top-at[1],fold.bounds.bottom-at[1],0);
+      FrameLayout.LayoutParams gl=(FrameLayout.LayoutParams)glance.getLayoutParams();gl.topMargin=islandSpace==null?0:islandSpace.getHeight()+column.getPaddingTop();glance.setLayoutParams(gl);
+      glance.place(fold.bounds.top-at[1]-gl.topMargin,fold.bounds.bottom-at[1]-gl.topMargin,0);
+      glance.update(hub.media());
+      if(glance.getVisibility()!=View.VISIBLE){
+        // A short crossfade, the pages giving way to the glance (no movement under Reduce Motion).
+        boolean motion=StudioMotion.enabled(this);
+        glance.animate().cancel();
+        glance.setAlpha(motion?0f:1f);glance.setVisibility(View.VISIBLE);
+        if(motion)fadePages(0f,()->{if(tabletop())pager.setVisibility(View.INVISIBLE);});
+        else{if(pagesFade!=null)pagesFade.cancel();pagesAlpha=0f;applyPagesAlpha();pager.setVisibility(View.INVISIBLE);}
+      }
+      if(homeDrag!=null&&homeDrag.active())homeDrag.clear();
+    }else if(glance!=null&&glance.getVisibility()==View.VISIBLE){
+      boolean motion=StudioMotion.enabled(this);
+      glance.animate().cancel();
+      pager.setVisibility(View.VISIBLE);
+      if(motion)fadePages(1f,()->{if(!(fold!=null&&fold.tabletop()))glance.setVisibility(View.GONE);});
+      else{if(pagesFade!=null)pagesFade.cancel();pagesAlpha=1f;applyPagesAlpha();glance.setVisibility(View.GONE);}
+    }
+  }
+  /**
+   * Book posture (half-open, fold running top to bottom): a soft shade gathers at the spine and each page leans a few
+   * degrees toward you, following the hinge where the hardware reports its angle. Flat again, both are gone.
+   */
+  void applyHinge(){
+    if(pager==null||stage==null)return;
+    boolean book=fold!=null&&fold.book()&&pager.span>1&&hingeX>0;
+    // Overlays keep to one half of the book (see Overlay.bookFold); the Today column keeps to the left page.
+    android.graphics.Rect band=fold!=null&&fold.book()&&fold.vertical()?new android.graphics.Rect(fold.bounds):null;
+    if(!java.util.Objects.equals(band,Overlay.bookFold)){Overlay.bookFold=band;for(Overlay o:open)o.requestLayout();centerChrome(hingeX>0?hingeX:-1);}
+    float open=Float.isNaN(hingeAngle)?(fold!=null&&fold.halfOpen?135f:180f):Glint.clamp(hingeAngle,0,180);
+    float bend=book?Glint.clamp((180f-open)/90f,0f,1f):0f;
+    float lean=StudioMotion.enabled(this)?bend*LEAN_DEGREES:0f;
+    float d=getResources().getDisplayMetrics().density;
+    for(int i=0;i<pager.pages.size();i++){
+      View p=pager.pages.get(i);
+      if(lean>0.01f&&pager.shows(i)){boolean left=i==pager.page;p.setCameraDistance(14000*d);p.setPivotX(left?p.getWidth():0);p.setPivotY(p.getHeight()/2f);p.setRotationY(left?-lean:lean);}
+      else if(p.getRotationY()!=0)p.setRotationY(0);
+    }
+    if(spine==null&&book){
+      spine=new View(this);spine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      spine.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0x00000000,0x66000000,0x00000000}));
+      stage.addView(spine,new FrameLayout.LayoutParams(Glint.dp(this,72),-1));
+    }
+    if(spine!=null){
+      spine.setVisibility(bend>0.01f?View.VISIBLE:View.GONE);
+      if(book){int[] at=new int[2],st=new int[2];pager.getLocationInWindow(at);stage.getLocationInWindow(st);spine.setTranslationX(at[0]-st[0]+hingeX-Glint.dp(this,36));}
+      spine.setAlpha(bend);
+    }
+  }
+  static final float LEAN_DEGREES=4f;
 
   /** Keeps every page within what fits: an icon pushed past the end moves to the start of the next page. */
   void fitPages(){fitPages(null);}
   void fitPages(AppGrid dropPage){
-    if(pitch<=0)return;
+    // Until the rows are decided (Home has never filled a whole screen), overflow waits hidden rather than moving.
+    if(pitch<=0||!rowsDecided())return;
+    // A restored arrangement (Undo, Redo, a backup) comes back exactly: rows grow to hold it rather than move icons.
+    if(restoringArrangement){restoringArrangement=false;int need=rowsInUse();if(need>prefs.getInt(GRID_ROWS,0)){prefs.edit().putInt(GRID_ROWS,need).apply();if(pager.getWidth()>0)sizePages(pager.getWidth(),pager.getHeight());}}
     boolean moved=false;
     for(int i=0;i<grids.size();i++){
       AppGrid g=grids.get(i);int cap=g.capacity();
@@ -745,6 +1150,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(moved){attachPages();savePages();}
   }
   /** Empty pages go away when you finish editing (the first page always stays). */
+  /** The spread or centred page that the page count calls for, once a drag that held the old shape has ended. */
+  void shapeAfterDrag(){if(pager!=null&&pager.getWidth()>0&&(homeDrag==null||!homeDrag.active()))layoutSpread(pager.getWidth());}
   void dropEmptyPages(){
     int oldPage=pager.page;AppGrid visibleGrid=currentGrid();boolean dropped=false;
     for(int i=grids.size()-1;i>=1;i--)if(i!=stackHome&&grids.get(i).items.isEmpty()){grids.remove(i);if(i<stackHome)stackHome--;dropped=true;}
@@ -842,18 +1249,19 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   /** Everything that follows the pages: the Today View sliding in, the dock and search stepping aside, the dots. */
   void pagerMoved(float pos){
     if(homeDrag!=null)homeDrag.onPageMotion();
-    boolean weatherPage=stackHome>=0&&Math.abs(homePos-stackHome)<0.5f;
+    positionStackBadge();
+    boolean weatherPage=stackHome>=0&&pageShown(stackHome);
     homePos=pos;
-    if(weatherPage!=(Math.abs(pos)<0.5f))weatherLive();
+    if(weatherPage!=(stackHome>=0&&pageShown(stackHome)))weatherLive();
     float w=Math.max(1,root.getWidth());
     float t=Math.max(0,Math.min(1,-pos));todayT=t;
     if(todayView!=null){todayView.setTranslationX((-1-pos)*w);todayView.setVisibility(t>0.001f?View.VISIBLE:View.INVISIBLE);todayView.setReveal(t);}
     todayScrim.setAlpha(t);todayScrim.setVisibility(t>0.001f?View.VISIBLE:View.INVISIBLE);
     dock.setTranslationY(t*(dock.getHeight()+bottomInset+Glint.dp(this,12)));dock.setAlpha(1-t);
     pillRow.setTranslationY(t*Glint.dp(this,40));pillRow.setAlpha(1-t);
-    pageDots.position(Math.max(0,pos));
+    pageDots.position(Math.max(0,pos)/Math.max(1,pager.span));
     // Turning pages shows the dots; they fold back into Search once the pages have been still for a moment.
-    if(Math.abs(pos-lastDotsPos)>0.002f&&pos>=0&&grids.size()>1){lastDotsPos=pos;morphTo(1);handler.removeCallbacks(backToSearch);handler.postDelayed(backToSearch,900);}
+    if(Math.abs(pos-lastDotsPos)>0.002f&&pos>=0&&dotCount()>1){lastDotsPos=pos;morphTo(1);handler.removeCallbacks(backToSearch);handler.postDelayed(backToSearch,900);}
     lastDotsPos=pos;
 
     for(AppGrid g:grids)if(g.getParent()!=null&&((View)g.getParent()).getVisibility()==View.VISIBLE)g.wake();
@@ -889,6 +1297,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     int w=Math.round(searchW+(dotsW-searchW)*morph);
     int available=pillRow.getWidth()-pillRow.getPaddingLeft()-pillRow.getPaddingRight();
     int left=pillRow.getPaddingLeft()+(available-w)/2;
+    // Across a hinge the pill (and the dots it becomes) moves to the middle of the left-hand page, off the fold.
+    int shift=hingeX>0&&pager!=null&&pager.span>1?Math.round(pager.slotLeft+pager.slotWidth/2f-pillRow.getWidth()/2f):0;
+    left+=shift;pageDots.setTranslationX(shift);
     searchPill.setLeft(left);searchPill.setRight(left+w);
     // Odd widths need half a pixel to share the dots' exact center; do not accumulate rounding.
     float offset=restingGlassX(searchPill);
@@ -900,7 +1311,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     return (available-v.getWidth())/2f-(available-v.getWidth())/2;
   }
   void pagesSettled(){
-    if(homePos>-0.01f)prefs.edit().putInt("home_page",pager.page).apply();
+    if(homePos>-0.01f&&!pager.shows(touchedPage))touchedPage=pager.page;
   }
 
   /** Editing is one state for every page. */
@@ -947,6 +1358,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     island.animate().alpha(on?0:1).setDuration(160).start();
     editBar.setVisibility(View.VISIBLE);editBar.setAlpha(on?0:1);editBar.animate().alpha(on?1:0).setDuration(180).withEndAction(()->{if(!editingHome)editBar.setVisibility(View.INVISIBLE);}).start();
     if(on)Haptics.pick(pager);
+    if(on)updateHistoryButtons();
     for(Overlay o:new ArrayList<>(open))if(o instanceof Overlay.IconMenu)o.close();
     stackBadge(on);stackMoveHandle(on);
     if(!on){fitPages();dropEmptyPages();savePages();}
@@ -995,7 +1407,13 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     stackBadge.setVisibility(stackPages.size()>1?View.VISIBLE:View.GONE);stackBadge.setScaleX(0);stackBadge.setScaleY(0);stackBadge.animate().scaleX(1).scaleY(1).setDuration(220).start();
   }
 
-  void positionStackBadge(){if(stackBadge==null||stackBadge.getVisibility()!=View.VISIBLE)return;int[] a=new int[2],b=new int[2];stack.getLocationInWindow(a);root.getLocationInWindow(b);stackBadge.setX(a[0]-b[0]-Glint.dp(this,7));stackBadge.setY(a[1]-b[1]-Glint.dp(this,7));}
+  /** On the stack's corner, sliding with its page (so it never lingers on another page), and never under the edit bar. */
+  void positionStackBadge(){
+    if(stackBadge==null||stackBadge.getVisibility()!=View.VISIBLE)return;int[] a=new int[2],b=new int[2];stack.getLocationInWindow(a);root.getLocationInWindow(b);
+    float y=a[1]-b[1]-Glint.dp(this,7);if(editBar!=null&&editBar.getVisibility()==View.VISIBLE)y=Math.max(y,editBar.getBottom()+Glint.dp(this,2));
+    stackBadge.setX(a[0]-b[0]-Glint.dp(this,7));stackBadge.setY(y);
+    boolean onScreen=stackHome>=0&&pageShown(stackHome)||pager!=null&&pager.moving();stackBadge.setClickable(onScreen);
+  }
 
   // ---------------- Folders, names, icons and hidden apps ----------------
 
@@ -1014,7 +1432,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
 
   void openFolder(String pkg,View from){
-    Folders.Folder f=Folders.get(this,pkg);if(f==null)return;
+    Folders.Folder f=Folders.get(this,pkg);if(f==null)return;openFolderPkg=pkg;
     Rect r=new Rect();if(from!=null)from.getGlobalVisibleRect(r);else r.set(root.getWidth()/2-50,root.getHeight()/2-50,root.getWidth()/2+50,root.getHeight()/2+50);
     Overlay.Folder o=new Overlay.Folder(this,f.name,r).iphone();
     o.title.setOnClickListener(v->{o.close();handler.postDelayed(()->renameFolder(pkg),260);});   // tap the name to rename, like iPhone
@@ -1086,14 +1504,14 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
   /** Hidden apps, behind your fingerprint or PIN, like iOS 18. */
   void hiddenApps(){
-    android.hardware.biometrics.BiometricPrompt bp=new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Hidden Apps").setSubtitle("Unlock to see your hidden apps")
+    android.hardware.biometrics.BiometricPrompt bp=new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Hidden apps").setSubtitle("Unlock to see your hidden apps")
       .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build();
     bp.authenticate(new CancellationSignal(),getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
       @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r){showHidden();}
     });
   }
   void showHidden(){
-    Overlay.Sheet s=new Overlay.Sheet(this,"Hidden Apps");
+    Overlay.Sheet s=new Overlay.Sheet(this,"Hidden apps");
     Set<String> hid=Folders.hidden(this);
     if(hid.isEmpty())s.content.addView(Glint.text(this,"Nothing hidden. Hold an app on Home and choose Hide App.",14,430,Glint.INK2));
     for(String pkg:hid){
@@ -1244,7 +1662,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       // Animate the ready window over Home, with enough travel to see the motion. No placeholder or delayed dispatch.
       else o=ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold);
     }else o=StudioMotion.enabled(this)&&!style.equals("none")?ActivityOptions.makeCustomAnimation(this,R.anim.app_open,R.anim.home_hold):ActivityOptions.makeCustomAnimation(this,0,0);
-    if(Build.VERSION.SDK_INT>=33)o.setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON);
+    // Other apps show their own icon while they start. Glint's own apps start on their own dark background instead of
+    // a white card with the launcher's logo.
+    boolean own=pkg!=null&&(pkg.startsWith("@")||pkg.equals(getPackageName()));
+    if(Build.VERSION.SDK_INT>=33)o.setSplashScreenStyle(own?android.window.SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR:android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON);
     return o;
   }
 
@@ -1269,7 +1690,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     if(daylight!=null)daylight.setActive(false);if(glassMotion!=null)glassMotion.setActive(false);if(todayView!=null)todayView.setActive(false);weatherTicking=false;Choreographer.getInstance().removeFrameCallback(weatherFrame);
     // If nothing actually covered Home (e.g. a notification that only ran a broadcast), come back into focus.
     handler.postDelayed(()->{if(resumed&&launched&&SystemClock.uptimeMillis()-launchedAt>=1400){launched=false;returnFromApp();if(daylight!=null)daylight.setActive(true);if(glassMotion!=null)glassMotion.setActive(true);if(todayView!=null)todayView.setActive(true);weatherLive();}},1500);
-    if(!StudioMotion.enabled(this))return;
+    // Instant means no movement at all: Home doesn't lean toward the icon either.
+    if(!StudioMotion.enabled(this)||"none".equals(getSharedPreferences("appearance",0).getString("launch_style","scale")))return;
     springFocus().tune(scaled(Spring.SNAPPY)).to(0.55f);
   }
 
@@ -1326,11 +1748,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
   @Override public void onLive(int what){
     if((what&(LiveHub.NOTES|LiveHub.ACCESS))!=0)inbox.update(hub);
-    if((what&LiveHub.MEDIA)!=0)music.update(hub.media());
+    if((what&LiveHub.MEDIA)!=0){music.update(hub.media());if(tabletop())glance.update(hub.media());}
     if((what&(LiveHub.FOCUS|LiveHub.ACCESS))!=0)focusPage.update(hub);
     if((what&(LiveHub.NOTES|LiveHub.AGENTS))!=0)updateAgents();
     boolean arrival=(what&LiveHub.NOTES)!=0&&hub.freshArrival(1500);
-    updateIsland(arrival||(what&LiveHub.MEDIA)!=0&&hub.media()!=null);
+    updateIsland(arrival);
     if(arrival)stackAlert();
     if((what&(LiveHub.NOTES|LiveHub.ACCESS))!=0)updateBadges();
     if(todayView!=null)todayView.update();
@@ -1341,7 +1763,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
    * Its physical footprint stays fixed; an arrival must never bounce it outside its rounded frame.
    */
   void stackAlert(){
-    if(!resumed||!open.isEmpty()||editingHome||stackHome<0||Math.abs(homePos-stackHome)>0.5f||stack.recentlyTouched()||dots.isPressed()||glassHeld!=null||paging)return;
+    if(!resumed||!open.isEmpty()||editingHome||stackHome<0||!pageShown(stackHome)||stack.recentlyTouched()||dots.isPressed()||glassHeld!=null||paging)return;
     LiveHub.Note n=hub.latest();if(n==null||n.promo())return;
     String want=n.pkg.equals("com.anthropic.claude")?"claude":n.pkg.equals("com.openai.chatgpt")?"chatgpt":"inbox";
     int at=stackPages.indexOf(want);
@@ -1367,6 +1789,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   }
 
   void refreshAll(boolean force){
+    if(tabletop())glance.update(hub.media());
     if(Squircle.style(this).equals("tinted")){int accent=light().accent;if(accent!=Squircle.tint){Squircle.setTint(accent);refreshIcons();}}
     inbox.update(hub);
     today.update(events,calStatus,light());
@@ -1410,6 +1833,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   long islandDwell(){IslandView.State s=island.state;return s!=null&&s.media?9000:s!=null&&s.key.startsWith("note:")?8000:6000;}
 
   void updateIsland(boolean arrival){
+    if(island==null)return;   // the stack can report its first page while Home is still being built
     long now=System.currentTimeMillis();
     ArrayList<IslandView.State> cards=new ArrayList<>();
     LiveHub.Media m=hub.media();LiveHub.Note n=hub.latest();
@@ -1457,7 +1881,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     IslandView.State s=islandCards.get(Math.floorMod(islandIndex,islandCards.size()));
     islandShowing=s.key;island.show(s,arrival);
   }
-  boolean cycling;
+  boolean cycling;int islandStackPage=-1;
   String summary(long now){
     LinkedHashMap<String,Integer> by=new LinkedHashMap<>();
     for(LiveHub.Note x:hub.recent())if(!x.promo()&&now-x.time<60*60_000L&&x.time>=feedSeenAt)by.merge(x.app,1,Integer::sum);
@@ -1508,7 +1932,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   static final float[] ARRIVE={0.5f,0.86f};
   /** Badges wait out the arrival (see reveal); anything not arriving shows its badge as normal. */
   void hideBadges(){
-    for(AppGrid g:grids)for(int i=0;i<g.getChildCount();i++){View t=g.getChildAt(i);if(t instanceof AppGrid.Tile){View b=((AppGrid.Tile)t).count;b.animate().cancel();b.setAlpha(g==currentGrid()?0:1);}}
+    for(AppGrid g:grids)for(int i=0;i<g.getChildCount();i++){View t=g.getChildAt(i);if(t instanceof AppGrid.Tile){View b=((AppGrid.Tile)t).count;b.animate().cancel();b.setAlpha(arriving(grids.indexOf(g))?0:1);}}
     for(TextView b:dockCounts.values()){b.animate().cancel();b.setAlpha(0);}
   }
   final HashMap<View,float[]> arrivals=new HashMap<>();
@@ -1525,10 +1949,13 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     return new float[]{d[0]*spread,d[1]*spread,scale,Math.max(0,40*r+jitter*0.6f),0.36f+0.3f*r};
   }
   /** What arrives on unlock: the icons on the page you're on, the widget area, the page dots, Search and the dock. */
+  /** A page that is on screen right now (with no pager yet, the first). */
+  boolean arriving(int p){return p>=0&&(pager==null?p==0:pager.shows(p));}
   ArrayList<View> zoomTargets(){
     ArrayList<View> out=new ArrayList<>();
-    AppGrid g=currentGrid();if(g!=null)for(int i=0;i<g.getChildCount();i++)out.add(g.getChildAt(i));
-    if(pager!=null&&pager.page==stackHome)out.add(stackFrame);
+    // Every page on screen arrives: one on a phone, both halves of a spread.
+    for(int p=0;p<grids.size();p++)if(arriving(p)){AppGrid g=grids.get(p);for(int i=0;i<g.getChildCount();i++)out.add(g.getChildAt(i));}
+    if(pager!=null&&stackHome>=0&&arriving(stackHome))out.add(stackFrame);
     out.add(pillRow);out.add(dock);
     return out;
   }
@@ -1540,6 +1967,16 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     return new float[]{cx-root.getWidth()/2f,cy-root.getHeight()/2f};
   }
 
+  /** Ends a prepared unlock arrival without playing it: everything at rest, immediately. */
+  void settleReveal(){
+    revealPending=false;
+    stage.setAlpha(1);island.setAlpha(1);island.setScaleX(1);island.setScaleY(1);revealFocus=1;
+    for(View v:zoomTargets()){Spring.on(v,Spring.SCALE).snap(1);Spring.on(v,Spring.X).snap(0);Spring.on(v,Spring.Y).snap(0);}
+    for(AppGrid g:grids)for(int i=0;i<g.getChildCount();i++){View t=g.getChildAt(i);Spring.on(t,Spring.SCALE).snap(1);Spring.on(t,Spring.X).snap(0);Spring.on(t,Spring.Y).snap(0);if(t instanceof AppGrid.Tile)((AppGrid.Tile)t).count.setAlpha(1);}
+    for(TextView b:dockCounts.values())b.setAlpha(1);
+    // No light bloom either: the light behind Home is already at rest when Home comes back (DaylightRenderer).
+    launched=false;launchFocus=1;applyFocus();
+  }
   void reveal(){
     if(!revealPending||!resumed||locked()||!hasWindowFocus())return;
     revealPending=false;
@@ -1565,7 +2002,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       if(delay<=0)go.run();else handler.postDelayed(go,delay);
     }
     // Pages you aren't on are simply at rest.
-    for(AppGrid g:grids)if(g!=currentGrid())for(int i=0;i<g.getChildCount();i++){View t=g.getChildAt(i);Spring.on(t,Spring.SCALE).snap(1);Spring.on(t,Spring.X).snap(0);Spring.on(t,Spring.Y).snap(0);}
+    for(int p=0;p<grids.size();p++){if(arriving(p))continue;AppGrid g=grids.get(p);for(int i=0;i<g.getChildCount();i++){View t=g.getChildAt(i);Spring.on(t,Spring.SCALE).snap(1);Spring.on(t,Spring.X).snap(0);Spring.on(t,Spring.Y).snap(0);}}
     // Turn the stack to what changed while you were away.
     int target=-1;long now=System.currentTimeMillis();
     for(CalendarFeed.Event e:events)if(!e.allDay&&e.begin>now&&e.begin-now<30*60_000L){target=0;break;}
@@ -1576,7 +2013,6 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     LiveHub.Media playing=hub.media();if(playing!=null&&playing.playing&&mi>=0&&target<0)target=mi;
     if(c!=null&&c.time>seen&&ci>=0)target=ci;else if(g!=null&&g.time>seen&&gi>=0)target=gi;
     prefs.edit().putLong("last_seen",now).apply();
-    if(Edition.PERSONAL)handler.postDelayed(this::offerDaylight,1600);
     final int turn=target;if(turn>=0&&turn!=stack.page)handler.postDelayed(()->{if(resumed&&open.isEmpty()&&!stack.recentlyTouched()&&!dots.isPressed()&&!paging)stack.go(turn,true);},420);
   }
 
@@ -1598,7 +2034,8 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     float dimmed=1;for(Overlay o:open)dimmed*=1-o.p*o.recede*o.dim;
     float fd=Math.max(0,Math.min(1,revealFocus*dimmed));
     float cover=0,sheet=0,overview=0;boolean hasOverview=false;
-    for(Overlay o:open){if(o instanceof PageOverview){hasOverview=true;overview=Math.max(overview,Glint.clamp(o.p,0,1));}else if(o instanceof SearchPanel||o instanceof LibraryPanel||o instanceof Overlay.Folder||o instanceof ControlsPanel)cover=Math.max(cover,o.p);else sheet=Math.max(sheet,o.p);}
+    // Each surface counts as much as it means to recede and dim Home (a preview sheet asks for neither).
+    for(Overlay o:open){if(o instanceof PageOverview){hasOverview=true;overview=Math.max(overview,Glint.clamp(o.p,0,1));}else if(o instanceof SearchPanel||o instanceof LibraryPanel||o instanceof Overlay.Folder||o instanceof ControlsPanel)cover=Math.max(cover,o.p);else sheet=Math.max(sheet,o.p*Math.max(o.recede,o.dim));}
     if(!editingHome&&!revealPending){island.setAlpha(Math.max(0,Math.min(Math.min(1-cover*1.6f,1-sheet*0.7f),1-todayT*1.4f)));island.setTranslationY(-Math.max(Math.max(cover*10,sheet*6),todayT*14)*Glint.dp(this,1));}
     boolean rich=StudioMotion.rich(this);
     // Overlays push Home back; launching an app pulls it forward toward the icon (pivot set by zoomAround).
@@ -1617,7 +2054,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     float base=rich?0.3f+0.7f*fd:Math.max(0.06f,Math.min(1-cover*0.94f,1-sheet*0.55f));
     if(revealFocus>=1||mirrorOn)stage.setAlpha(base*(mirrorOn?1-amount:1)*(1-overview));
     // The overview animates a sharp copy of the page itself; its original must not ghost behind that copy.
-    pager.setAlpha(hasOverview&&StudioMotion.enabled(this)?0:1);
+    pagesHidden=hasOverview&&StudioMotion.enabled(this);applyPagesAlpha();
     if(hasOverview){island.setAlpha(editingHome?0:Math.min(island.getAlpha(),1-overview));editBar.setAlpha(editingHome?1-overview:0);}
     if(mirrorOn){
       // Re-recorded each time it appears: a recording kept from earlier goes stale and draws nothing.
@@ -1659,9 +2096,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     int w=b.w,h=b.h;float tx=b.tiltX,ty=b.tiltY,rv=b.reveal;SunLight.Light was=b.light;
     if(root!=null&&root.getWidth()>0){b.w=root.getWidth();b.h=root.getHeight();}
     if(glassMotion!=null){b.tiltX=glassMotion.tiltX;b.tiltY=glassMotion.tiltY;b.reveal=glassMotion.reveal;}
-    SunLight.Light l=SunLight.at(System.currentTimeMillis(),TimeZone.getDefault());
-    boolean lightChanged=was==null||was.key!=l.key||was.fill!=l.fill||was.shadow!=l.shadow||was.accent!=l.accent||Math.abs(was.exposure-l.exposure)>1e-4f;
-    if(lightChanged)b.light=l;
+    SunLight.Light l=SunLight.now();   // cached per minute: no Calendar or allocation on a tilt frame
+    boolean lightChanged=was!=l&&(was==null||was.key!=l.key||was.fill!=l.fill||was.shadow!=l.shadow||was.accent!=l.accent||Math.abs(was.exposure-l.exposure)>1e-4f);
+    b.light=l;   // equal values or the newer minute: either way the next frame compares by identity
     // Re-shade only when something the glass shows actually changed; layout passes alone don't count.
     boolean moved=Math.abs(tx-b.tiltX)>1e-4f||Math.abs(ty-b.tiltY)>1e-4f||Math.abs(rv-b.reveal)>1e-4f;
     if(lightChanged||w!=b.w||h!=b.h)LiquidGlass.invalidateAll(false);else if(moved)LiquidGlass.invalidateAll(true);
@@ -1738,18 +2175,20 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
   void openTools(View from){
     Rect r=new Rect();if(from!=null)from.getGlobalVisibleRect(r);else r.set(root.getWidth()/2-50,root.getHeight()/2-50,root.getWidth()/2+50,root.getHeight()/2+50);
-    Overlay.Folder f=new Overlay.Folder(this,"Tools",r);
+    Overlay.Folder f=new Overlay.Folder(this,"Tools",r);openFolderPkg=null;
     section(f,"On set",new String[][]{{"Exposure","@tool:Exposure desk"},{"Horizon","@tool:Horizon"},{"Slate","@tool:Digital slate"},{"Checklist","@tool:Shoot checklist"},{"Field Notes","@tool:Field notes"},{"Devices","@tool:Continuity"},{"Assistant","@assistant"},{"Code","@code"}});
     section(f,"Capture & finish",new String[][]{{"Expert RAW","com.samsung.android.app.galaxyraw"},{"MotionCam","com.motioncam.pro"},{"Lightroom","com.adobe.lrmobile"},{"ProShot","com.riseupgames.proshot2"},{"Cam Assist","com.samsung.android.app.cameraassistant"},{"Toolbox","ru.tech.imageresizershrinker"},{"Voice Memo","com.sec.android.app.voicenote"},{"Shot Design","air.us.hollywoodcamerawork.shotdesigner"},{"Phosphor","site.aroy.phosphor"},{"AI Gallery","com.google.ai.edge.gallery"},{"VoxScribe","com.voxscribe.android"}});
     section(f,"Build",new String[][]{{"Replit","com.replit.app"},{"GitHub","com.github.android"},{"Buddy","app.buddy.assistant"},{"Harness","com.androidharness.app"},{"Droid","com.adetkov.droid"},{"Pocket LLM","com.example.local_llm"},{"iOS Lab","@tool:iOS Lab"},{"Discover","@tool:Discover"}});
     show(f);
   }
   void section(Overlay.Folder f,String title,String[][] items){
-    TextView t=Glint.caps(this,title,Glint.INK3);t.setPadding(Glint.dp(this,12),Glint.dp(this,f.body.getChildCount()==0?2:16),0,Glint.dp(this,10));f.body.addView(t);
+    // The heading appears only above apps that are actually installed (no empty sections).
+    TextView t=null;
     LinearLayout row=null;int px=Glint.dp(this,54);int shown=0;
     for(String[] it:items){
       String pkg=it[1];
       if(!pkg.startsWith("@")&&getPackageManager().getLaunchIntentForPackage(pkg)==null)continue;
+      if(t==null){t=Glint.caps(this,title,Glint.INK3);t.setPadding(Glint.dp(this,12),Glint.dp(this,f.body.getChildCount()==0?2:16),0,Glint.dp(this,10));f.body.addView(t);}
       if(shown%4==0){row=new LinearLayout(this);f.body.addView(row);}
       LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER_HORIZONTAL);tile.setPadding(0,0,0,Glint.dp(this,12));
       ImageView icon=new ImageView(this);icon.setImageBitmap(icon(pkg,px));tile.addView(icon,new LinearLayout.LayoutParams(px,px));
@@ -1821,7 +2260,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     feedSeenAt=System.currentTimeMillis();
     Overlay.Sheet s=new Overlay.Sheet(this,"Live");
     LiveHub.Media m=hub.media();
+    LiveHub.Listener follow=null;
+    boolean accessAtOpen=hub.accessGranted();
     if(m!=null){
+      int sectionFrom=s.content.getChildCount();boolean[] shownPlaying={m.playing};
       s.section("Now playing");
       LinearLayout r=s.row();r.setPadding(0,0,0,Glint.dp(this,6));
       ImageView art=new ImageView(this);if(m.art!=null)art.setImageBitmap(m.art);else art.setImageBitmap(icon(m.pkg,Glint.dp(this,56)));art.setClipToOutline(true);
@@ -1829,20 +2271,39 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       r.addView(art,new LinearLayout.LayoutParams(Glint.dp(this,56),Glint.dp(this,56)));
       LinearLayout w=Today.column(this);w.setPadding(Glint.dp(this,14),0,0,0);
       TextView t=Glint.text(this,m.title,16,640,Glint.INK);t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);w.addView(t);
-      w.addView(Glint.text(this,m.artist+(m.app.isEmpty()?"":" · "+m.app),13,450,Glint.INK2));
+      TextView by=Glint.text(this,m.artist+(m.app.isEmpty()?"":" · "+m.app),13,450,Glint.INK2);w.addView(by);
       r.addView(w,new LinearLayout.LayoutParams(0,-2,1));s.content.addView(r);
       LinearLayout controls=s.row();controls.setGravity(Gravity.CENTER);
-      for(String[] c:new String[][]{{"prev","Previous"},{m.playing?"pause":"play",m.playing?"Pause":"Play"},{"next","Next"}}){
-        ImageView b=new ImageView(this);b.setImageDrawable(Glyphs.make(this,c[0],Glint.INK));b.setPadding(Glint.dp(this,14),Glint.dp(this,14),Glint.dp(this,14),Glint.dp(this,14));b.setContentDescription(c[1]);
-        b.setOnClickListener(v->{MediaControl(m,c[0]);Haptics.confirm(v);s.close();});StudioMotion.press(b,0.86f);
-        controls.addView(b,new LinearLayout.LayoutParams(Glint.dp(this,60),Glint.dp(this,56)));
+      ImageView[] b=new ImageView[3];String[][] cs={{"prev","Previous"},{"play","Play"},{"next","Next"}};
+      for(int i=0;i<3;i++){
+        String what=cs[i][0];ImageView v=b[i]=new ImageView(this);v.setImageDrawable(Glyphs.make(this,what,Glint.INK));v.setPadding(Glint.dp(this,14),Glint.dp(this,14),Glint.dp(this,14),Glint.dp(this,14));v.setContentDescription(cs[i][1]);
+        // The sheet stays open, so you can skip twice; the title follows the player below.
+        // Play/Pause does what its glyph shows.
+        v.setOnClickListener(x->{if(what.equals("play")){if(shownPlaying[0])hub.pause();else hub.play();}else hub.control(what);Haptics.confirm(x);});StudioMotion.press(v,0.86f);
+        controls.addView(v,new LinearLayout.LayoutParams(Glint.dp(this,60),Glint.dp(this,56)));
       }
       s.content.addView(controls);
+      // Show only what the player supports, and keep words, art and Play/Pause true while the sheet is open.
+      java.util.function.Consumer<LiveHub.Media> show=x->{
+        // Nothing playing any more (or access was turned off): the section goes, rather than showing a stale track.
+        for(int i=sectionFrom;i<s.content.getChildCount()&&i<sectionFrom+3;i++)s.content.getChildAt(i).setVisibility(x==null?View.GONE:View.VISIBLE);
+        if(x==null)return;
+        shownPlaying[0]=x.playing;
+        t.setText(x.title);by.setText(x.artist+(x.app.isEmpty()?"":" · "+x.app));if(x.art!=null)art.setImageBitmap(x.art);else art.setImageBitmap(icon(x.pkg,Glint.dp(this,56)));
+        b[1].setImageDrawable(Glyphs.make(this,x.playing?"pause":"play",Glint.INK));b[1].setContentDescription(x.playing?"Pause":"Play");
+        b[0].setVisibility(x.canSkipPrevious()?View.VISIBLE:View.INVISIBLE);b[2].setVisibility(x.canSkipNext()?View.VISIBLE:View.INVISIBLE);
+      };
+      show.accept(m);
+      follow=what->{
+        if((what&LiveHub.ACCESS)!=0&&hub.accessGranted()!=accessAtOpen){s.close();return;}   // the notifications below are no longer true
+        if((what&LiveHub.MEDIA)!=0)show.accept(hub.media());};hub.add(follow);
+    }else{
+      follow=what->{if((what&LiveHub.ACCESS)!=0&&hub.accessGranted()!=accessAtOpen)s.close();};hub.add(follow);
     }
     if(!hub.accessGranted()){
       s.section("Notifications");
       TextView t=Glint.text(this,"Notification access is off, so Home can't show what arrives. Turn it on for Glint — notifications stay on this phone.",14,430,Glint.INK2);s.content.addView(t);
-      LinearLayout r=s.row();r.setPadding(0,Glint.dp(this,10),0,0);r.addView(Today.pill(this,"Turn on",null,()->{s.close();openNotificationAccess();}));s.content.addView(r);
+      LinearLayout r=s.row();r.setPadding(0,Glint.dp(this,10),0,0);r.addView(Today.pill(this,"Turn on",null,()->{s.close();MediaAccess.guide(this);}));s.content.addView(r);
     }else{
       List<LiveHub.Note> notes=hub.recent();
       if(notes.isEmpty())s.content.addView(Glint.text(this,"You're all caught up.",14,430,Glint.INK2));
@@ -1869,6 +2330,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     String[][] times={{"Sunrise",Today.clock(d.sunrise)},{"Golden hour",Today.clock(d.goldenEveningStart)},{"Sunset",Today.clock(d.sunset)},{"Blue hour ends",Today.clock(d.blueEveningEnd)}};
     for(int i=0;i<times.length;i+=2){LinearLayout r=s.row();r.setPadding(0,0,0,Glint.dp(this,8));for(int j=i;j<i+2;j++){LinearLayout cell=Today.column(this);cell.addView(Glint.text(this,times[j][0],12,560,Glint.INK3));cell.addView(Glint.numerals(Glint.text(this,times[j][1],17,600,Glint.INK)));r.addView(cell,new LinearLayout.LayoutParams(0,-2,1));}s.content.addView(r);}
     show(s);
+    if(follow!=null){LiveHub.Listener l=follow;Runnable closed=s.onClosed;s.onClosed=()->{hub.remove(l);if(closed!=null)closed.run();};}
   }
   /** A round initials avatar for people with no photo, like iPhone's Contacts. */
   View monogram(String name){
@@ -1900,11 +2362,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     return r;
   }
 
-  void MediaControl(LiveHub.Media m,String what){
-    if(m.controller==null)return;MediaController(m).run(what);
-  }
+  // Kept for callers that pass a word; LiveHub owns gating and the media-key fallback.
+  void MediaControl(LiveHub.Media m,String what){hub.control(what);}
   interface Run{void run(String s);}
-  Run MediaController(LiveHub.Media m){return w->{android.media.session.MediaController.TransportControls t=m.controller.getTransportControls();if(w.equals("play"))t.play();else if(w.equals("pause"))t.pause();else if(w.equals("next"))t.skipToNext();else t.skipToPrevious();};}
+  Run MediaController(LiveHub.Media m){return hub::control;}
 
   void agentBrief(String name,String pkg,AgentFeed.Brief b,long synced){
     Overlay.Sheet s=new Overlay.Sheet(this,b.title);
@@ -1942,27 +2403,18 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     settingRow(s,"Icon pack",IconPacks.label(this),()->{s.close();openIconPacks();});
     settingRow(s,"Home gestures","",()->{s.close();Welcome.open(this);});
     switchRow(s,"Double-tap to lock",ap.getBoolean("double_tap_lock",true),on->ap.edit().putBoolean("double_tap_lock",on).apply(),true);
-    settingRow(s,"Touch feedback",Haptics.STYLES[Haptics.style(this)],()->{ap.edit().putInt("touch_feedback",(Haptics.style(this)+1)%3).apply();Haptics.confirm(s);s.close();openSettings();});
+    settingRow(s,"Layout & motion",appearanceSummary(),()->{s.close();handler.postDelayed(this::openAppearance,240);});
     if(NavigationSetup.state(this)!=NavigationSetup.UNSUPPORTED)settingRow(s,"Navigation gesture feedback",NavigationSetup.summary(this),()->{s.close();handler.postDelayed(()->NavigationSetup.open(this),240);});
     switchRow(s,"Liquid drop under your finger",liquidTouchOn(),on->{ap.edit().putBoolean("liquid_touch",on).apply();if(!on&&liquid!=null)liquid.cancel();},true);
-    switchRow(s,"Reduce Motion",ap.getBoolean("reduce_motion",false),on->{ap.edit().putBoolean("reduce_motion",on).commit();wallpaperCommand("dev.glint.launcher.action.PREFS");if(daylight!=null)daylight.setActive(resumed);},true);
     settingRow(s,"Bring Your Home Screen",HomeImport.canUndo(this)?"Imported":"",()->{s.close();handler.postDelayed(this::openImport,260);});
-    settingRow(s,"Layout & recovery","",()->{s.close();handler.postDelayed(this::openLayoutRecovery,260);});
+    settingRow(s,"Undo & backups","",()->{s.close();handler.postDelayed(this::openLayoutRecovery,260);});
+    // Theme and icon style are chosen where you can see them: the Layout & motion sheet, with Home live behind it.
     boolean familiar=ap.getBoolean("iphone_theme",false);
-    settingRow(s,"Home theme",familiar?"iPhone-inspired":"Glint · Standard",()->{
-      new android.app.AlertDialog.Builder(this).setTitle("Home theme")
-          .setSingleChoiceItems(new String[]{"Glint · Standard","iPhone-inspired"},familiar?1:0,(dialog,index)->{
-            ap.edit().putBoolean("iphone_theme",index==1).commit();
-            Squircle.clear();refreshIcons();dialog.dismiss();s.close();openSettings();
-          }).setNegativeButton("Cancel",null).show();
-    });
     String chosen=getSharedPreferences("appearance",0).getString("icon_style","light");
-    if(!familiar)settingRow(s,"Icons",chosen.equals("auto")?"Auto · Follows dark mode":chosen.equals("dark")?"Dark":chosen.equals("tinted")?"Tinted by the light":chosen.equals("glass")?"Glint Glass":"Light",()->{String n=chosen.equals("light")?"dark":chosen.equals("dark")?"auto":chosen.equals("auto")?"tinted":chosen.equals("tinted")?"glass":"light";ap.edit().putString("icon_style",n).commit();Squircle.clear();if(n.equals("tinted"))Squircle.setTint(light().accent);refreshIcons();s.close();openSettings();});
+    settingRow(s,"Home theme & icons",(familiar?"iPhone-inspired":"Glint")+(familiar?"":" · "+ICON_STYLE_NAMES[Math.max(0,java.util.Arrays.asList(ICON_STYLES).indexOf(chosen))]),()->{s.close();handler.postDelayed(()->openAppearance("look"),240);});
     String dream=String.valueOf(Settings.Secure.getString(getContentResolver(),"screensaver_components"));
     settingRow(s,"Nightstand while charging",dream.contains(getPackageName())?"On":"Set up",()->start(new Intent(Settings.ACTION_DREAM_SETTINGS),null));
-    settingRow(s,"Wallpaper",prefs.getBoolean("system_wallpaper",false)?"Phone wallpaper":"Daylight",()->{s.close();openWallpaper();});
-    String ls=ap.getString("launch_style","scale");
-    settingRow(s,"App opening",ls.equals("scale")?"Graceful grow":ls.equals("clip")?"Reveal from icon":"Instant",()->{String n=ap.getString("launch_style","scale");n=n.equals("scale")?"clip":n.equals("clip")?"none":"scale";ap.edit().putString("launch_style",n).apply();s.close();openSettings();});
+    settingRow(s,"Wallpaper",wallpaperName(),()->{s.close();openWallpaper();});
     s.section("Glint Edge");
     boolean edgeOn=EdgeService.enabled(this);
     settingRow(s,"Island in every app & edge glow",edgeOn?"On":"Off",()->{try{start(EdgeService.settingsIntent(),null);}catch(Exception e){start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),null);}});
@@ -1973,15 +2425,15 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     switchRow(s,"Show the island when idle",edge.getBoolean("idle_pill",false),on->edge.edit().putBoolean("idle_pill",on).apply(),edgeOn);
     switchRow(s,"Tap the status bar to scroll to top",edge.getBoolean("tap_top",true),on->edge.edit().putBoolean("tap_top",on).apply(),edgeOn);
     switchRow(s,"Mirror Claude & ChatGPT on Home",AppMirror.enabled(this),on->{AppMirror.setEnabled(this,on);updateAgents();},edgeOn);
-    settingRow(s,"Hidden Apps","",()->{s.close();handler.postDelayed(this::hiddenApps,300);});
+    settingRow(s,"Hidden apps","",()->{s.close();handler.postDelayed(this::hiddenApps,300);});
     s.section("Connections");
     settingRow(s,"Optional features","",()->{s.close();Welcome.connections(this);});
-    settingRow(s,"Live notifications",hub.accessGranted()?"On":"Off",this::openNotificationAccess);
+    settingRow(s,"Live notifications",hub.accessGranted()?"On":"Off",()->{s.close();MediaAccess.guide(this);});
     settingRow(s,"Calendars",calStatus!=null&&calStatus.permission?(calStatus.icloud?"iCloud + Google":"Google · Add iCloud"):"Allow",()->{if(calendar.permitted())setupICloud();else requestCalendar();});
     settingRow(s,"Apple Watch",WatchLink.paired(this)?(WatchLink.state()==WatchLink.State.PAIRED?"Connected":"Paired"):"Not set up",()->{s.close();handler.postDelayed(()->WatchPairing.open(this),300);});
     s.section("Phone");
     settingRow(s,"All settings","",()->start(new Intent(Settings.ACTION_SETTINGS),null));
-    TextView about=Glint.text(this,"Glint · Daylight. Pull down for search, pull from the top-right for Controls, swipe left for every app, hold an icon to rearrange.",12.5f,430,Glint.INK3);about.setPadding(0,Glint.dp(this,18),0,0);s.content.addView(about);
+    TextView about=Glint.text(this,"Glint. Pull down for search, pull from the top-right for Controls, swipe left for every app, hold an icon to rearrange.",12.5f,430,Glint.INK3);about.setPadding(0,Glint.dp(this,18),0,0);s.content.addView(about);
     show(s);
   }
   EdgeGlow localGlow;
@@ -2096,8 +2548,227 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     s.content.addView(row);show(s);
   }
 
+  // ============================================================================================
+  // Layout & motion: every change shows on the real Home behind the sheet; Cancel puts it all back
+  // ============================================================================================
+
+  static final String[] APPEARANCE_KEYS={"icon_size","icon_size_wide","icon_labels","reduce_motion","launch_style","touch_feedback","icon_style","iphone_theme"};
+  static final String[] ICON_STYLES={"light","dark","auto","tinted","glass"},ICON_STYLE_NAMES={"Light","Dark","Auto","Tinted","Glass"};
+  String appearanceSummary(){
+    SharedPreferences ap=getSharedPreferences("appearance",0);
+    String ls=ap.getString("launch_style","scale");
+    String motion=ap.getBoolean("reduce_motion",false)||!android.animation.ValueAnimator.areAnimatorsEnabled()?"Reduced motion":ls.equals("none")?"Instant":ls.equals("clip")?"From icon":"Grow";
+    int size=wideWindow()?ap.getInt("icon_size_wide",ap.getInt("icon_size",1)):ap.getInt("icon_size",1);
+    return new String[]{"Small","Standard","Large"}[Math.max(0,Math.min(2,size))]+" · "+motion;
+  }
+  void openAppearance(){openAppearance(null);}
+  /** {@code focus}: the section to open at (look, icons, grid, motion, touch), or null for the top. */
+  void openAppearance(String focus){
+    SharedPreferences ap=getSharedPreferences("appearance",0);
+    HashMap<String,View> sections=new HashMap<>();
+    // What to put back on Cancel: these preferences exactly (present or absent), and the rows.
+    final Map<String,?> before=new HashMap<>(ap.getAll());final int rowsBefore=prefs.getInt(GRID_ROWS,0);
+    // Only Done keeps the preview. Cancel, Back, a tap on Home behind the sheet, a drag down or the Home button all put
+    // every option back exactly as it was.
+    boolean[] keep={false};
+    Runnable restore=()->{
+      if(new HashMap<>(ap.getAll()).equals(before)&&prefs.getInt(GRID_ROWS,0)==rowsBefore)return;   // nothing was changed
+      SharedPreferences.Editor e=ap.edit();for(String k:APPEARANCE_KEYS)e.remove(k);
+      for(Map.Entry<String,?> v:before.entrySet()){Object o=v.getValue();if(o instanceof Boolean)e.putBoolean(v.getKey(),(Boolean)o);else if(o instanceof Integer)e.putInt(v.getKey(),(Integer)o);else if(o instanceof String)e.putString(v.getKey(),(String)o);else if(o instanceof Long)e.putLong(v.getKey(),(Long)o);else if(o instanceof Float)e.putFloat(v.getKey(),(Float)o);}
+      e.commit();if(rowsBefore>0)prefs.edit().putInt(GRID_ROWS,rowsBefore).commit();else prefs.edit().remove(GRID_ROWS).commit();
+      wallpaperCommand("dev.glint.launcher.action.PREFS");
+      if(!destroying){if(daylight!=null)daylight.setActive(resumed);Squircle.clear();if("tinted".equals(ap.getString("icon_style","")))Squircle.setTint(light().accent);refreshIcons();relayoutHome();}};
+    // The revert starts the moment the sheet starts to leave, so Home settles back while the sheet slides away.
+    Overlay.Sheet s=new Overlay.Sheet(this,"Layout & motion"){@Override void close(){if(!closing&&!keep[0])restore.run();super.close();}};
+    // Home stays sharp and bright above the sheet, so each change can be judged where it lives.
+    s.recede=0f;s.dim=0f;s.scrim.setBackgroundColor(0x14000000);
+    // Half height, its options scrolling inside: the top of Home (stack, first rows) stays in view as you change things.
+    FrameLayout.LayoutParams sp=(FrameLayout.LayoutParams)s.panel.getLayoutParams();sp.height=Math.max(Glint.dp(this,320),Math.round(root.getHeight()*0.5f));s.panel.setLayoutParams(sp);
+    View body=s.panel.getChildAt(s.panel.getChildCount()-1);body.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+    sections.put("look",s.section("Look"));
+    boolean familiarNow=ap.getBoolean("iphone_theme",false);
+    View[] iconStyles={null};
+    segmented(s,"Theme",new String[]{"Glint","iPhone-inspired"},familiarNow?1:0,i->{
+      ap.edit().putBoolean("iphone_theme",i==1).commit();Squircle.clear();refreshIcons();
+      blockAllowed(iconStyles[0],i==0,"unavailable with the iPhone-inspired theme",ICONS_NOTE,"The iPhone-inspired theme uses its own icons.");},null);
+    String style=ap.getString("icon_style","light");int styleAt=Math.max(0,java.util.Arrays.asList(ICON_STYLES).indexOf(style));
+    iconStyles[0]=segmented(s,"Icon style",ICON_STYLE_NAMES,styleAt,i->{
+      String n=ICON_STYLES[i];ap.edit().putString("icon_style",n).commit();Squircle.clear();if(n.equals("tinted"))Squircle.setTint(light().accent);refreshIcons();},ICONS_NOTE);
+    blockAllowed(iconStyles[0],!familiarNow,"unavailable with the iPhone-inspired theme",ICONS_NOTE,"The iPhone-inspired theme uses its own icons.");
+    boolean wide=wideWindow();String sizeKey=wide?"icon_size_wide":"icon_size";
+    sections.put("icons",s.section(wide?"Icons on wide screens":"Icons"));
+    segmented(s,"Size",new String[]{"Small","Standard","Large"},ap.getInt(sizeKey,ap.getInt("icon_size",1)),i->{ap.edit().putInt(sizeKey,i).commit();relayoutHome();},
+      wide?"Wide screens keep their own size.":null);
+    switchRow(s,"Names under icons",ap.getBoolean("icon_labels",true),on->{ap.edit().putBoolean("icon_labels",on).commit();relayoutHome();},true);
+    sections.put("grid",s.section("Grid"));
+    int inUse=Math.max(1,rowsInUse()),rows=gridRows(pager.getHeight());
+    String[] counts={"4","5","6","7","8"};
+    segmented(s,"Rows",counts,Math.max(0,Math.min(4,rows-4)),i->{prefs.edit().putInt(GRID_ROWS,i+4).commit();relayoutHome();},
+      "Fewer than "+inUse+" rows would move icons, so those are off.",inUse-4);
+    sections.put("motion",s.section("Motion"));
+    boolean systemOff=!android.animation.ValueAnimator.areAnimatorsEnabled();
+    boolean reduced=ap.getBoolean("reduce_motion",false)||systemOff;
+    View[] opening={null};
+    View amount=segmented(s,"Movement",new String[]{"Full","Reduced"},reduced?1:0,i->{
+      ap.edit().putBoolean("reduce_motion",i==1).commit();wallpaperCommand("dev.glint.launcher.action.PREFS");if(daylight!=null)daylight.setActive(resumed);
+      // The sheet stays put: only the choices that depend on Motion change, so Cancel still knows where you started.
+      openingAllowed(opening[0],i==0);},systemOff?"Android's Remove animations is on.":null);
+    // Android's own Remove animations wins over Glint's choice: show it as Reduced, and say why it can't change here.
+    if(systemOff)blockAllowed(amount,false,"set by Android's Remove animations","","Android's Remove animations is on.");
+    String ls=ap.getString("launch_style","scale");
+    opening[0]=segmented(s,"Apps open",new String[]{"Grow","From icon","Instant"},ls.equals("clip")?1:ls.equals("none")?2:0,i->ap.edit().putString("launch_style",i==1?"clip":i==2?"none":"scale").commit(),
+      OPENING_NOTE);
+    openingAllowed(opening[0],!reduced);
+    sections.put("touch",segmented(s,"Touch feedback",new String[]{"Off","Subtle","Standard"},Haptics.style(this),i->{ap.edit().putInt("touch_feedback",i).commit();if(i>0)Haptics.confirm(s);},
+      "Opening apps and returning Home are always silent."));
+    LinearLayout buttons=s.row();buttons.setPadding(0,Glint.dp(this,18),0,0);
+    TextView cancel=Today.pill(this,"Cancel",null,s::close);
+    buttons.addView(cancel,new LinearLayout.LayoutParams(0,Glint.dp(this,48),1));
+    View done=Today.primary(this,"Done",false,()->{keep[0]=true;s.close();});
+    LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(0,Glint.dp(this,48),1);dlp.leftMargin=Glint.dp(this,12);buttons.addView(done,dlp);
+    // Cancel and Done stay in reach at the bottom of the sheet, whatever is scrolled above them; scrolled options fade
+    // out under the title instead of reading as a stray subtitle.
+    android.graphics.Insets bars=root.getRootWindowInsets()==null?android.graphics.Insets.NONE:root.getRootWindowInsets().getInsets(WindowInsets.Type.systemBars());
+    buttons.setPadding(Glint.dp(this,22),Glint.dp(this,10),Glint.dp(this,22),Glint.dp(this,12)+Math.max(0,bars.bottom-Glint.dp(this,8)));
+    s.panel.addView(buttons,new LinearLayout.LayoutParams(-1,-2));
+    s.scroll.setVerticalFadingEdgeEnabled(true);s.scroll.setFadingEdgeLength(Glint.dp(this,18));
+    show(s);
+    Runnable shown=s.onClosed;s.onClosed=()->{if(!keep[0])restore.run();if(shown!=null)shown.run();};
+    // Opened for one setting (Search, a Settings row): land on it, not on the top of the sheet.
+    View target=focus==null?null:sections.get(focus);
+    if(target!=null)s.scroll.post(()->s.scroll.scrollTo(0,Math.max(0,target.getTop()-Glint.dp(this,4))));
+  }
+  static final String ICONS_NOTE="Tinted follows the light.";
+  static final String OPENING_NOTE="Instant opens apps with no movement.";
+  /** Reduce Motion decides how apps open, so "Apps open" is unavailable (and says why) while it is on. */
+  void openingAllowed(View block,boolean allowed){blockAllowed(block,allowed,"unavailable while Reduce Motion is on",OPENING_NOTE,"Reduce Motion is on, so apps open and close without movement.");}
+  /** A segmented block that depends on another choice: off cell by cell (TalkBack says why), its note says why too. */
+  void blockAllowed(View block,boolean allowed,String why,String noteOn,String noteOff){
+    if(block==null)return;
+    block.setEnabled(allowed);block.setAlpha(allowed?1f:0.4f);
+    ViewGroup track=(ViewGroup)((ViewGroup)block).getChildAt(1);
+    for(int i=0;i<track.getChildCount();i++){View c=track.getChildAt(i);c.setEnabled(allowed);
+      CharSequence d=c.getContentDescription();String base=d==null?"":d.toString().replace(", "+why,"");
+      c.setContentDescription(allowed?base:base+", "+why);}
+    View last=((ViewGroup)block).getChildAt(((ViewGroup)block).getChildCount()-1);
+    if(last instanceof TextView&&last!=track)((TextView)last).setText(allowed?noteOn:noteOff);
+  }
+
+  /** Search's Glint results land on the place each option lives (keys are GlintSettingsIndex ids). */
+  @Override public void openSetting(String key){
+    switch(key==null?"":key){
+      case "reduce_motion":case "launch_style":openAppearance("motion");break;
+      case "touch_feedback":openAppearance("touch");break;
+      case "icon_style":case "home_theme":openAppearance("look");break;
+      case "layout":openAppearance();break;
+      case "icon_pack":openIconPacks();break;
+      case "dock":openDock();break;
+      case "wallpaper":openWallpaper();break;
+      case "hidden_apps":hiddenApps();break;
+      case "undo":case "backup":case "restore":openLayoutRecovery();break;
+      case "updates":startActivity(new Intent(this,UpdateActivity.class));break;
+      case "gestures":Welcome.open(this);break;
+      case "silent_navigation":NavigationSetup.open(this);break;
+      case "smart_stack":setEditing(true);widgetGallery();break;
+      default:openSettings();
+    }
+  }
+  /** Re-applies size, labels and rows to every page at once (never moves an icon to another page). */
+  void relayoutHome(){if(pager!=null&&pager.getWidth()>0)sizePages(pager.getWidth(),pager.getHeight());buildDock();updateBadges();}
+
+  /** A labelled choice of a few options: tap one, it takes effect at once. Options before {@code firstAllowed} are off. */
+  View segmented(Overlay.Sheet s,String title,String[] options,int selected,java.util.function.IntConsumer pick,String note){return segmented(s,title,options,selected,pick,note,0);}
+  View segmented(Overlay.Sheet s,String title,String[] options,int selected,java.util.function.IntConsumer pick,String note,int firstAllowed){
+    LinearLayout block=new LinearLayout(this);block.setOrientation(LinearLayout.VERTICAL);block.setPadding(0,Glint.dp(this,6),0,Glint.dp(this,10));
+    block.addView(Glint.text(this,title,16,500,Glint.INK));
+    LinearLayout track=new LinearLayout(this);track.setPadding(Glint.dp(this,3),Glint.dp(this,3),Glint.dp(this,3),Glint.dp(this,3));
+    android.graphics.drawable.GradientDrawable tb=new android.graphics.drawable.GradientDrawable();tb.setColor(0x1FFFFFFF);tb.setCornerRadius(Glint.dp(this,12));track.setBackground(tb);
+    TextView[] cells=new TextView[options.length];int[] current={selected};
+    Runnable paint=()->{for(int i=0;i<cells.length;i++){boolean on=i==current[0];boolean allowed=i>=firstAllowed;
+      android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();g.setCornerRadius(Glint.dp(this,9));g.setColor(on?0xF2FFFFFF:0x00000000);cells[i].setBackground(g);
+      cells[i].setTextColor(on?0xFF0A0A0C:allowed?Glint.INK:Glint.INK4);cells[i].setSelected(on);cells[i].setEnabled(allowed&&block.isEnabled());}};
+    for(int i=0;i<options.length;i++){
+      final int at=i;TextView cell=Glint.text(this,options[i],15,on(i,selected)?640:520,Glint.INK);cell.setGravity(Gravity.CENTER);cells[i]=cell;
+      cell.setContentDescription(title+", "+options[i]+(i<firstAllowed?", unavailable":""));
+      cell.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View h,android.view.accessibility.AccessibilityNodeInfo n){super.onInitializeAccessibilityNodeInfo(h,n);n.setClassName("android.widget.RadioButton");n.setCheckable(true);n.setChecked(current[0]==at);}});
+      cell.setOnClickListener(v->{if(at<firstAllowed||current[0]==at||!block.isEnabled())return;current[0]=at;paint.run();pick.accept(at);});
+      track.addView(cell,new LinearLayout.LayoutParams(0,Glint.dp(this,48),1));
+    }
+    paint.run();
+    LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.topMargin=Glint.dp(this,8);block.addView(track,tp);
+    if(note!=null){TextView n=Glint.text(this,note,13.5f,450,Glint.INK3);n.setPadding(0,Glint.dp(this,8),0,0);n.setLineSpacing(0,1.1f);block.addView(n);}
+    s.content.addView(block);
+    return block;
+  }
+  static boolean on(int i,int selected){return i==selected;}
+
+  // ---- Undo and Redo while rearranging ----
+  ImageView undoButton,redoButton;
+  /** One line per page, enough to tell which page an undo or redo changed. */
+  ArrayList<String> pageSignatures(){ArrayList<String> out=new ArrayList<>();for(AppGrid g:grids){StringBuilder b=new StringBuilder();for(AppGrid.Item it:g.items)b.append(it.pkg).append('|');out.add(b.toString());}return out;}
+  ImageView historyButton(boolean redo){
+    ImageView b=new ImageView(this);b.setImageDrawable(new UndoGlyph(Glint.INK,redo));b.setPadding(Glint.dp(this,11),Glint.dp(this,11),Glint.dp(this,11),Glint.dp(this,11));
+    b.setContentDescription(redo?"Redo":"Undo");b.setTooltipText(redo?"Redo":"Undo");b.setBackground(Glint.glass(this,18,0x1FFFFFFF));StudioMotion.press(b);
+    b.setOnClickListener(v->{
+      if(homeDrag!=null&&homeDrag.active())return;
+      ArrayList<String> before=pageSignatures();
+      boolean ok=redo?homeHistory.redo():homeHistory.undo();
+      if(ok){
+        reloadArrangement(true);
+        // Show what changed: if it was on a page you can't see, go there.
+        ArrayList<String> after=pageSignatures();int changed=-1;
+        for(int i=0;i<Math.max(before.size(),after.size());i++){String a=i<before.size()?before.get(i):null,c=i<after.size()?after.get(i):null;if(!java.util.Objects.equals(a,c)){changed=Math.min(i,grids.size()-1);break;}}
+        if(changed>=0&&!pageShown(changed)){touchedPage=changed;pager.settle(pager.normalize(changed),0);}
+        root.announceForAccessibility(redo?"Redone":"Undone");
+      }
+      updateHistoryButtons();});
+    return b;
+  }
+  TextView editWidget,editDone;View editWallpaper;int editLevel;
+  /** The edit bar's width at a level of compactness, from natural sizes (nothing is changed to find out). */
+  int editBarNeeds(int level){
+    if(editWidget==null||editDone==null)return 0;
+    int gs=Glint.dp(this,12),w=2*Glint.dp(this,level>0?16:25);   // gs: the bar's 12dp glyphs
+    w+=level>0?Glint.dp(this,40):Glint.dp(this,14+16+5)+gs+Math.round(editWidget.getPaint().measureText("Widget"));
+    w+=Glint.dp(this,44+8);                                   // Settings
+    if(level<2)w+=Glint.dp(this,44+5);                        // Wallpaper
+    w+=Glint.dp(this,44+5);                                   // Undo
+    if(redoButton!=null&&redoButton.getVisibility()!=View.GONE)w+=Glint.dp(this,44+4);
+    w+=Glint.dp(this,8)+Glint.dp(this,8);                      // gap, and a little air before Done
+    w+=Glint.dp(this,18+18)+Math.round(editDone.getPaint().measureText("Done"));
+    return w;
+  }
+  void editLevel(int level){
+    editLevel=level;int side=Glint.dp(this,level>0?16:25);editBar.setPadding(side,0,side,0);
+    if(level>0){editWidget.setText("");editWidget.setCompoundDrawablePadding(0);editWidget.setPadding(Glint.dp(this,12),0,Glint.dp(this,12),0);}
+    else{editWidget.setText("Widget");editWidget.setCompoundDrawablePadding(Glint.dp(this,5));editWidget.setPadding(Glint.dp(this,14),0,Glint.dp(this,16),0);}
+    editWallpaper.setVisibility(level>=2?View.GONE:View.VISIBLE);
+  }
+  void updateHistoryButtons(){
+    if(undoButton==null||homeHistory==null)return;
+    boolean u=homeHistory.canUndo(),r=homeHistory.canRedo();
+    undoButton.setEnabled(u);undoButton.setAlpha(u?1f:0.35f);
+    // Redo appears only when there is something to redo, so the bar never crowds Done off a narrow phone.
+    redoButton.setEnabled(r);redoButton.setVisibility(r?View.VISIBLE:View.GONE);
+  }
+  /** A curved arrow: back for Undo, forward for Redo. */
+  static final class UndoGlyph extends Drawable {
+    final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final boolean redo;
+    UndoGlyph(int color,boolean redo){this.redo=redo;p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
+    @Override public void draw(Canvas c){
+      Rect b=getBounds();float w=b.width(),h=b.height();p.setStrokeWidth(Math.max(2f,w*0.1f));
+      c.save();c.translate(b.left,b.top);if(redo){c.scale(-1,1,w/2f,h/2f);}
+      Path arc=new Path();arc.moveTo(w*0.22f,h*0.42f);arc.lineTo(w*0.62f,h*0.42f);arc.cubicTo(w*0.86f,h*0.42f,w*0.86f,h*0.82f,w*0.62f,h*0.82f);arc.lineTo(w*0.42f,h*0.82f);c.drawPath(arc,p);
+      Path head=new Path();head.moveTo(w*0.36f,h*0.26f);head.lineTo(w*0.2f,h*0.42f);head.lineTo(w*0.36f,h*0.58f);c.drawPath(head,p);
+      c.restore();
+    }
+    @Override public void setAlpha(int a){p.setAlpha(a);}
+    @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  }
+
   void openLayoutRecovery(){
-    Overlay.Sheet s=new Overlay.Sheet(this,"Layout & recovery");
+    Overlay.Sheet s=new Overlay.Sheet(this,"Undo & backups");
     Welcome.paragraph(this,s,"Your recent arrangements are kept on this phone. Backups include pages, folders, dock and app labels. Widget connections, custom icon images, accounts and app data are separate.");
     if(homeHistory.canUndo())settingRow(s,"Undo last arrangement","",()->{if(homeHistory.undo()){reloadArrangement();toast("Arrangement restored");}else toast("Couldn't restore that arrangement");});
     if(homeHistory.canRedo())settingRow(s,"Redo arrangement","",()->{if(homeHistory.redo()){reloadArrangement();toast("Arrangement redone");}else toast("Couldn't redo that arrangement");});
@@ -2112,8 +2783,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     Welcome.action(this,s,Today.pill(this,"Cancel",null,s::close));show(s);
   }
   void reloadArrangement(){reloadArrangement(false);}
+  boolean restoringArrangement;
   void reloadArrangement(boolean keepEditing){
-    if(homeDrag!=null)homeDrag.clear();closeAll(false);Squircle.clear();loadPages();
+    if(homeDrag!=null)homeDrag.clear();closeAll(false);Squircle.clear();restoringArrangement=true;loadPages();restoringArrangement=false;
     if(editingHome&&!keepEditing)setEditing(false);dockCache=null;buildDock();updateBadges();pager.go(pager.page,false);homeHistory.acceptCurrent();Haptics.confirm(root);
   }
 
@@ -2139,47 +2811,97 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     show(s);
   }
 
+  /** What Home shows over its wallpaper, for the wallpaper editor's preview: the pages and dock (the island would sit under Cancel and Done). */
+  View[] wallpaperPreviewViews(){return new View[]{column};}
+
   int homeWallpaperId(){
     try{return WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM);}
     catch(RuntimeException unavailable){return -1;}
   }
+  /** Home shows the phone's wallpaper (a photo), not Glint's Dynamic light. */
+  boolean showingPhoto(){return prefs.getBoolean("system_wallpaper",false)&&!DaylightView.liveWallpaperActive(this);}
+  String wallpaperName(){return showingPhoto()?"Photo":"Dynamic";}
+
+  /**
+   * Wallpaper, as on iPhone: the two kinds side by side as pictures (the current one checked), then what you can do
+   * with a photo. Tap Photo or Dynamic to switch; tap the checked photo to edit it.
+   */
   @Override public void openWallpaper(){
     Overlay.Sheet s=new Overlay.Sheet(this,"Wallpaper");
-    // Through Glint, the glass keeps a copy of the photo and bends it; Android doesn't share wallpaper pixels otherwise.
-    settingRow(s,"Choose a photo","Liquid Glass bends it",()->{
-      Intent pick=Build.VERSION.SDK_INT>=33?new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES):new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
-      try{startActivityForResult(pick,PICK_PHOTO);s.close();}catch(ActivityNotFoundException unavailable){toast("No photo picker available");}
-    });
-    settingRow(s,"Choose a wallpaper","Android picker",()->{
+    boolean photo=showingPhoto(),editable=photo&&WallpaperEditor.canAdjust(this),live=DaylightView.liveWallpaperActive(this);
+    Runnable edit=()->{s.close();if(editingHome)setEditing(false);show(WallpaperEditor.adjust(this));};
+    Runnable choose=()->{s.close();pickWallpaperPhoto();};
+
+    // The photo's picture: Glint's own copy of it (read off the main thread), or a photo glyph when it can't see it.
+    FrameLayout photoPreview=new FrameLayout(this);
+    ImageView glyph=new ImageView(this);glyph.setImageDrawable(Glyphs.make(this,"photo",Glint.INK3));
+    photoPreview.addView(glyph,new FrameLayout.LayoutParams(Glint.dp(this,34),Glint.dp(this,34),Gravity.CENTER));
+    ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);photoPreview.addView(picture,new FrameLayout.LayoutParams(-1,-1));
+    new Thread(()->{Bitmap b=GlassWallpaper.thumbnail(this);if(b!=null)runOnUiThread(()->{picture.setImageBitmap(b);glyph.setVisibility(View.GONE);});},"wallpaper-thumbnail").start();
+    DaylightView light=new DaylightView(this);light.setActive(true);
+
+    LinearLayout choices=s.row();choices.setGravity(Gravity.CENTER);choices.setPadding(0,Glint.dp(this,6),0,Glint.dp(this,18));
+    choices.addView(wallpaperChoice("Photo",photoPreview,photo,()->{
+      if(photo){if(editable)edit.run();else choose.run();}
+      else if(live)choose.run();   // the phone's wallpaper is Dynamic itself: there is no photo to go back to
+      else{prefs.edit().putBoolean("system_wallpaper",true).apply();syncBackdrop();s.close();}
+    }));
+    choices.addView(new View(this),new LinearLayout.LayoutParams(Glint.dp(this,28),1));
+    choices.addView(wallpaperChoice("Dynamic",light,!photo,()->{
+      if(photo){prefs.edit().putBoolean("system_wallpaper",false).apply();syncBackdrop();}
+      s.close();
+    }));
+    s.content.addView(choices);
+
+    LinearLayout actions=s.row();
+    if(editable){
+      TextView e=Today.pill(this,"Edit Photo",null,edit);e.setMinHeight(Glint.dp(this,48));actions.addView(e,new LinearLayout.LayoutParams(0,-2,1));
+      actions.addView(new View(this),new LinearLayout.LayoutParams(Glint.dp(this,10),1));
+      TextView n=Today.primary(this,"New Photo",false,choose);n.setMinHeight(Glint.dp(this,48));actions.addView(n,new LinearLayout.LayoutParams(0,-2,1));
+    }else{TextView n=Today.primary(this,"Choose Photo",false,choose);n.setMinHeight(Glint.dp(this,48));actions.addView(n,new LinearLayout.LayoutParams(-1,-2));}
+    s.content.addView(actions);
+
+    // Everything else Android offers (the phone maker's wallpapers, live wallpapers), in its own picker.
+    TextView more=Glint.text(this,"More Wallpapers",15,560,Glint.INK2);more.setGravity(Gravity.CENTER);more.setPadding(0,Glint.dp(this,16),0,Glint.dp(this,6));
+    more.setOnClickListener(v->{
       prefs.edit().putInt("wallpaper_before_picker",homeWallpaperId()).apply();
       try{startActivityForResult(new Intent(Intent.ACTION_SET_WALLPAPER),PICK_WALLPAPER);s.close();}
       catch(ActivityNotFoundException unavailable){prefs.edit().remove("wallpaper_before_picker").apply();toast("No wallpaper picker available");}
     });
-    settingRow(s,"Use current phone wallpaper","",()->{prefs.edit().putBoolean("system_wallpaper",true).apply();syncBackdrop();s.close();});
-    settingRow(s,"Use Glint Daylight","",()->{prefs.edit().putBoolean("system_wallpaper",false).apply();syncBackdrop();s.close();});
-    settingRow(s,"Let glass see your wallpaper",GlassWallpaper.ready()?"On":GlassWallpaper.canReadPhone()?"Allowed":"All files access",()->{s.close();openGlassAccess();});
+    s.content.addView(more,new LinearLayout.LayoutParams(-1,-2));
     show(s);
   }
 
-  /**
-   * Android only shares the wallpaper's pixels with apps that have All-files access. Without them Liquid Glass can't bend
-   * the photo behind it, so it falls back to plain frost. This opens Glint's switch in Android Settings.
-   */
-  void openGlassAccess(){
-    Intent i=new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()));
-    try{startActivity(i);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}catch(Exception ignored){toast("Open Settings › Apps › Glint › All files access");}}
+  void pickWallpaperPhoto(){
+    Intent pick=Build.VERSION.SDK_INT>=33?new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES):new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+    try{startActivityForResult(pick,PICK_PHOTO);}catch(ActivityNotFoundException unavailable){toast("No photo picker available");}
   }
-  /** Asked once: the glass is showing plain frost because it can't see the photo behind it. */
-  void offerGlassAccess(){
-    if(prefs.getBoolean("glass_access_offered",false)||GlassWallpaper.canReadPhone()||!resumed||!open.isEmpty()||editingHome||launched||revealPending||paging||draggingHomeIcon())return;
-    Overlay.Sheet s=new Overlay.Sheet(this,"Let the glass see your wallpaper");
-    prefs.edit().putBoolean("glass_access_offered",true).apply();   // once, however it's dismissed
-    Runnable answered=()->{};
-    Welcome.paragraph(this,s,"Liquid Glass bends the picture behind it, but Android only shares your wallpaper with apps you allow. Turn on All files access for Glint, or pick the photo through Glint, and the widgets, dock and App Library will bend it as you drag. Glint only reads the wallpaper.");
-    Welcome.action(this,s,Today.primary(this,"Allow in Settings",false,()->{answered.run();s.close();openGlassAccess();}));
-    Welcome.action(this,s,Today.pill(this,"Choose a photo instead",null,()->{answered.run();s.close();openWallpaper();}));
-    Welcome.action(this,s,Today.pill(this,"Not now",null,()->{answered.run();s.close();}));
-    show(s);
+
+  /** One choice in the Wallpaper sheet: a picture with the screen's shape, its name, and iOS's round check under it. */
+  LinearLayout wallpaperChoice(String name,View preview,boolean selected,Runnable pick){
+    LinearLayout c=Today.column(this);c.setGravity(Gravity.CENTER_HORIZONTAL);
+    int[] panel=GlassWallpaper.panel(this);int w=Glint.dp(this,112),h=Math.round(w*panel[1]/(float)panel[0]),pad=Glint.dp(this,4);
+    FrameLayout ring=new FrameLayout(this);ring.setPadding(pad,pad,pad,pad);
+    GradientDrawable g=new GradientDrawable();g.setCornerRadius(Glint.dp(this,22));g.setStroke(Glint.dp(this,2.5f),selected?0xFFFFFFFF:0x00000000);ring.setBackground(g);
+    FrameLayout clip=new FrameLayout(this);clip.setBackgroundColor(0xFF1C1C1E);clip.setClipToOutline(true);
+    float r=Glint.dp(this,18);clip.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),r);}});
+    clip.addView(preview,new FrameLayout.LayoutParams(-1,-1));ring.addView(clip,new FrameLayout.LayoutParams(-1,-1));
+    c.addView(ring,new LinearLayout.LayoutParams(w+2*pad,h+2*pad));
+    TextView label=Glint.text(this,name,15,620,Glint.INK);label.setGravity(Gravity.CENTER);label.setPadding(0,Glint.dp(this,10),0,Glint.dp(this,8));c.addView(label,new LinearLayout.LayoutParams(-2,-2));
+    View check=new View(this){
+      final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final Path tick=new Path();
+      @Override protected void onDraw(Canvas cv){
+        float s=getWidth(),m=s/2f;
+        if(selected){p.setStyle(Paint.Style.FILL);p.setColor(0xFFFFFFFF);cv.drawCircle(m,m,m,p);
+          p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(s*0.1f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(0xFF0A0A0C);
+          tick.reset();tick.moveTo(s*0.29f,s*0.52f);tick.lineTo(s*0.44f,s*0.67f);tick.lineTo(s*0.72f,s*0.36f);cv.drawPath(tick,p);}
+        else{p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Glint.dp(getContext(),1.5f));p.setColor(Glint.INK4);cv.drawCircle(m,m,m-p.getStrokeWidth(),p);}
+      }
+    };
+    c.addView(check,new LinearLayout.LayoutParams(Glint.dp(this,24),Glint.dp(this,24)));
+    c.setOnClickListener(v->{Haptics.tick(v);pick.run();});StudioMotion.press(c,0.97f);
+    c.setContentDescription(name+" wallpaper");c.setStateDescription(selected?"Selected":"Not selected");
+    return c;
   }
 
   /**
@@ -2193,28 +2915,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
   void syncBackdrop(){
     boolean daylightLive=DaylightView.liveWallpaperActive(this);
-    GlassWallpaper.onBlind=()->handler.postDelayed(this::offerGlassAccess,600);
     GlassWallpaper.refresh(this,prefs.getBoolean("system_wallpaper",false)&&!daylightLive);
     boolean live=prefs.getBoolean("system_wallpaper",false)||daylightLive;
     if(live&&daylight!=null){daylight.setActive(false);root.removeView(daylight);daylight=null;}
     else if(!live&&daylight==null){daylight=new DaylightView(this);root.addView(daylight,0,new FrameLayout.LayoutParams(-1,-1));daylight.setActive(resumed);}
-  }
-
-  /** Asked once: choosing Daylight as the Home wallpaper is the user's call, confirmed in Android's own preview. */
-  void offerDaylight(){
-    if(daylight==null||prefs.getBoolean("daylight_offered",false)||!open.isEmpty()||editingHome)return;
-    prefs.edit().putBoolean("daylight_offered",true).apply();
-    showDaylightOffer();
-  }
-  void offerDaylightForTest(){showDaylightOffer();}
-  void showDaylightOffer(){
-    Overlay.Sheet s=new Overlay.Sheet(this,"Make the light continuous");
-    TextView t=Glint.text(this,"Home is lit by Daylight: it follows the real sun and moves as you tilt the phone. Set it as your Home-screen wallpaper so the same light stays behind apps as you swipe back Home. Your lock screen keeps its own picture.",15,430,Glint.INK);t.setLineSpacing(0,1.12f);s.content.addView(t);
-    TextView how=Glint.text(this,"In Android's preview, tap Set wallpaper, then choose Home screen.",13,450,Glint.INK3);how.setPadding(0,Glint.dp(this,12),0,Glint.dp(this,14));s.content.addView(how);
-    LinearLayout r=s.row();
-    r.addView(Today.primary(this,"Set Daylight",false,()->{s.close();setLiveWallpaper();}));r.addView(new View(this),new LinearLayout.LayoutParams(Glint.dp(this,8),1));
-    r.addView(Today.pill(this,"Not now",null,s::close));
-    s.content.addView(r);show(s);
   }
 
   void setLiveWallpaper(){
@@ -2533,7 +3237,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     static final int PULL=1,PAGE=3;
     GestureStage(Context c){super(c);slop=ViewConfiguration.get(c).getScaledTouchSlop();setClipChildren(false);}
     boolean inStack(float x,float y){
-      if(homePos<-0.5f||stackHome<0||Math.abs(homePos-stackHome)>0.5f)return false;
+      if(homePos<-0.5f||stackHome<0||!pageShown(stackHome))return false;
       int[] a=new int[2],b=new int[2];stack.getLocationOnScreen(a);getLocationOnScreen(b);
       float sx=x+b[0],sy=y+b[1];return sx>=a[0]&&sx<a[0]+stack.getWidth()&&sy>=a[1]&&sy<a[1]+stack.getHeight();
     }
@@ -2605,6 +3309,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       emptyHold(e);
       if(a==MotionEvent.ACTION_DOWN){
         downX=e.getX();downY=e.getY();pageDownRawX=e.getRawX();mode=0;claimed=false;stackVertical=false;if(vt!=null)vt.recycle();vt=VelocityTracker.obtain();
+        if(pager.span>1&&homePos>-0.5f&&!pager.moving()){int[] at=new int[2];pager.getLocationOnScreen(at);touchedPage=pager.pageAt(e.getRawX()-at[0]);}
         // Give the visible tile the down event. detect() takes over only after a sideways drag.
       }
       if(vt!=null)trackScreenMotion(e);
@@ -2638,6 +3343,13 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     boolean cancelling;
     boolean draggingIcon(){return homeDrag!=null&&homeDrag.active();}
     boolean detect(MotionEvent e){
+      if(tabletop()){
+        // Pages wait until the phone opens flat, but Control Center still pulls down from the top right.
+        float tx=e.getX()-downX,ty=e.getY()-downY;
+        int inset=getRootWindowInsets()==null?0:getRootWindowInsets().getInsets(WindowInsets.Type.statusBars()).top;
+        if(open.isEmpty()&&ty>slop&&Math.abs(ty)>Math.abs(tx)*1.3f&&downY<inset+Glint.dp(getContext(),110)&&downX>getWidth()*0.55f){mode=PULL;begin(new ControlsPanel(HomeActivity.this));downY=e.getY();return true;}
+        return false;
+      }
       if(!open.isEmpty()||draggingIcon()||stackResize!=null&&stackResize.active&&stackResize.tracking||(homePos<-.5f&&todayView.editingWidgets))return false;
       float dx=e.getX()-downX,dy=e.getY()-downY;
       if(stackVertical)return false;
@@ -2691,8 +3403,12 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     }
     /** Sideways: pages follow the finger 1:1; past the last page the App Library slides in as if it were a page. */
     boolean page(MotionEvent e){
-      float w=Math.max(1,getWidth());int last=pager.count()-1;float min=editingHome?0:-1;
-      float raw=startPos+(pageDownRawX-e.getRawX())/w;
+      // Pages follow the finger: a page step per page (half the window in a spread), a whole window toward Today.
+      float w=pager.width();int last=pager.lastRest();float min=editingHome?0:-1;
+      float raw=pager.positionFor(pager.shift(startPos)+(pageDownRawX-e.getRawX()));
+      // The Library slides a whole window, so past the last page the finger is measured in windows, not page steps
+      // (in a spread a step is half the window, and the Library would otherwise run at twice the finger's speed).
+      float lib=(pager.shift(startPos)+(pageDownRawX-e.getRawX())-pager.shift(last))/Math.max(1,getWidth());
       switch(e.getActionMasked()){
         case MotionEvent.ACTION_MOVE:{
           if(raw>last&&!editingHome){
@@ -2700,7 +3416,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
               requestUnbufferedDispatch(e);
               begin(new LibraryPanel(getContext(),HomeActivity.this));
             }
-            float q=raw-last;if(q>1)q=1+LibraryPanel.rubber(q-1);
+            float q=lib;if(q>1)q=1+LibraryPanel.rubber(q-1);
             ((LibraryPanel)pulling).dragTo(q);
             lastP=q;
             if(pager.position!=last)pager.drag(last,min,last);
@@ -2714,7 +3430,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
           return true;
         }
         case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:{
-          vt.computeCurrentVelocity(1000);float v=-vt.getXVelocity()/w;   // pages per second, positive toward later pages
+          vt.computeCurrentVelocity(1000);float v=-vt.getXVelocity()/(homePos<0?Math.max(1,getWidth()):w);   // pages per second, positive toward later pages
           float travel=pageDownRawX-e.getRawX();
           float reversal=travel<0?maxPageRawX-e.getRawX():e.getRawX()-minPageRawX;
           if(v*travel<0&&reversal<Math.max(slop*2,Glint.dp(getContext(),18)))v=0;
@@ -2722,16 +3438,19 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
           if(pulling!=null){
             Overlay o=pulling;pulling=null;
             if(o instanceof LibraryPanel)((LibraryPanel)o).finishDragFrame();
-            float q=raw-last;
+            float q=lib,vl=v*w/Math.max(1,getWidth());   // the Library's own units: windows, windows per second
             boolean commit=e.getActionMasked()==MotionEvent.ACTION_UP&&q>0.02f&&(q>0.4f||v*w>900);
-            if(commit){o.closing=false;o.progress.tune(Spring.PAGE_SETTLE).fling(1,Glint.clamp(v,-2,12*Math.max(0,1-o.p)),null);pager.settle(last,0);}
+            if(commit){o.closing=false;o.progress.tune(Spring.PAGE_SETTLE).fling(1,Glint.clamp(vl,-2,12*Math.max(0,1-o.p)),null);pager.settle(last,0);}
             else{o.closing=false;o.close();pager.settle(last,v);}
             return true;
           }
-          float projected=homePos+v*0.22f;
-          int from=Math.min(last,Math.round(startPos));int target=Math.round(projected);
-          target=Math.max(from-1,Math.min(from+1,target));target=Math.max((int)min,Math.min(last,target));
-          if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)target=Math.round(homePos);
+          // Decide in screens (a spread is one screen of two pages), then turn that back into a page index.
+          int span=pager.span;
+          float projected=(homePos<0?homePos:homePos/span)+(homePos<0?v:v/span)*0.22f;
+          int from=startPos<0?Math.round(startPos):Math.round(Math.min(last,startPos)/span);int target=Math.round(projected);
+          target=Math.max(from-1,Math.min(from+1,target));
+          if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)target=homePos<0?Math.round(homePos):Math.round(homePos/span);
+          target=target<0?(min<0?-1:0):Math.min(last,target*span);
           if(target<0)pager.settleTo(-1,v,null);else pager.settle(target,v);
           return true;
         }
