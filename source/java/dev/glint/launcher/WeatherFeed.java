@@ -23,7 +23,7 @@ final class WeatherFeed {
   static final class Now {
     String place="",condition="";int code=-1;boolean day=true;
     float temp,high,low,cloud,rain,snow,fog,storm,wind;long at;
-    final ArrayList<long[]> hours=new ArrayList<>();          // {epochMillis, temp×10, code, precipitationChance}
+    final ArrayList<long[]> hours=new ArrayList<>();          // {epochMillis, temp×10, code, precipitationChance, daylight (1/0 or -1 if unavailable)}
     boolean valid(){return code>=0;}
   }
 
@@ -99,22 +99,43 @@ final class WeatherFeed {
     return "";
   }
 
+  /** The shared launcher cache stores Fahrenheit, independent of the Weather app's display unit. */
+  static int degrees(float value,boolean fahrenheit){
+    return Math.round(fahrenheit?value:(value-32f)*5f/9f);
+  }
+
   static Now parse(JSONObject j,String place,long at){
+    return parse(j,place,at,System.currentTimeMillis());
+  }
+  static Now parse(JSONObject j,String place,long at,long now){
     Now n=new Now();n.place=place==null?"":place;n.at=at;
     JSONObject cur=j.optJSONObject("current");if(cur==null)return n;
     n.code=cur.optInt("weather_code",-1);n.temp=(float)cur.optDouble("temperature_2m",0);n.day=cur.optInt("is_day",1)==1;
     n.cloud=(float)cur.optDouble("cloud_cover",0)/100f;n.wind=(float)cur.optDouble("wind_speed_10m",0);
     float precip=(float)cur.optDouble("precipitation",0);
+    int offset=j.optInt("utc_offset_seconds",0);
     JSONObject daily=j.optJSONObject("daily");
-    if(daily!=null){JSONArray hi=daily.optJSONArray("temperature_2m_max"),lo=daily.optJSONArray("temperature_2m_min");if(hi!=null&&hi.length()>0)n.high=(float)hi.optDouble(0);if(lo!=null&&lo.length()>0)n.low=(float)lo.optDouble(0);}
+    if(daily!=null){
+      // Open-Meteo includes yesterday, while the NWS fallback starts today. Match the forecast's civil date.
+      JSONArray dates=daily.optJSONArray("time"),hi=daily.optJSONArray("temperature_2m_max"),lo=daily.optJSONArray("temperature_2m_min");
+      int index=0;
+      for(int i=0;dates!=null&&i<dates.length();i++){
+        long midnight=WeatherData.local(dates.optString(i),offset);
+        if(midnight>now)break;
+        if(midnight>0)index=i;
+      }
+      if(hi!=null)n.high=(float)hi.optDouble(index,n.temp);
+      if(lo!=null)n.low=(float)lo.optDouble(index,n.temp);
+    }
     JSONObject hourly=j.optJSONObject("hourly");
     if(hourly!=null){
-      JSONArray t=hourly.optJSONArray("time"),tt=hourly.optJSONArray("temperature_2m"),cc=hourly.optJSONArray("weather_code"),pp=hourly.optJSONArray("precipitation_probability");
-      int offset=j.optInt("utc_offset_seconds",0);
-      long nowMs=System.currentTimeMillis()-3600_000L;
-      for(int i=0;t!=null&&i<t.length()&&n.hours.size()<12;i++){
-        long ms=isoLocal(t.optString(i),offset);if(ms<nowMs)continue;
-        n.hours.add(new long[]{ms,Math.round(tt.optDouble(i)*10),cc.optInt(i),pp==null?0:pp.optInt(i)});
+      JSONArray t=hourly.optJSONArray("time"),tt=hourly.optJSONArray("temperature_2m"),cc=hourly.optJSONArray("weather_code"),pp=hourly.optJSONArray("precipitation_probability"),sun=hourly.optJSONArray("is_day");
+      for(int i=0;t!=null&&tt!=null&&cc!=null&&i<t.length()&&n.hours.size()<12;i++){
+        long ms=WeatherData.local(t.optString(i),offset);
+        if(ms+WeatherData.HOUR<=now||tt.isNull(i)||cc.isNull(i))continue;
+        // Keep a future hour (and its precipitation probability) out of the Now slot if this hour is missing.
+        if(n.hours.isEmpty()&&ms>now)n.hours.add(new long[]{now,Math.round(n.temp*10),n.code,-1,n.day?1:0});
+        n.hours.add(new long[]{ms,Math.round(tt.optDouble(i)*10),cc.optInt(i),pp==null?-1:pp.optInt(i,-1),sun==null?-1:sun.optInt(i,-1)});
       }
     }
     classify(n,precip);

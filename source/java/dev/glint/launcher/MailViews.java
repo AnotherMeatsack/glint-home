@@ -175,7 +175,7 @@ final class MailViews {
     ImageView v=new ImageView(c);v.setImageDrawable(icon(c,glyph,BLUE));int p=dp(c,10);v.setPadding(p,p,p,p);v.setContentDescription(description);v.setOnClickListener(x->{if(run!=null)run.run();});pressFade(v);return v;
   }
   /** iPhone bar buttons dim while touched instead of scaling. */
-  static void pressFade(View v){v.setOnTouchListener((view,e)->{switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:view.animate().cancel();view.setAlpha(0.35f);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:if(StudioMotion.enabled(view.getContext()))view.animate().alpha(view.isEnabled()?1f:0.35f).setDuration(220).start();else view.setAlpha(1);break;}return false;});}
+  static void pressFade(View v){StudioMotion.pressFade(v,.35f);}
   static View hairline(Context c){View v=new View(c);v.setBackgroundColor(SEPARATOR);v.setLayoutParams(new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(c.getResources().getDisplayMetrics().density*0.33f))));return v;}
   static GradientDrawable round(int color,float radiusPx){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(radiusPx);return g;}
 

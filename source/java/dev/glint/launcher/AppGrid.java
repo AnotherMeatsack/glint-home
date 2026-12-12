@@ -17,6 +17,9 @@ final class AppGrid extends ViewGroup {
     /** True while Home is still settling (coming back from an app, arriving on unlock): new badges start hidden. */
     default boolean badgesHeld(){return false;}
     Bitmap icon(String pkg,int px);
+    /** Folders are live glass on Home: their tile draws only the apps inside, over glass. */
+    default boolean glassTile(String pkg){return false;}
+    default Bitmap tileIcon(String pkg,int px){return icon(pkg,px);}
     void open(Item item,View tile);
     void menu(Item item,int index,View tile);       // hold without moving
     void menuMoved();                                 // finger moved after the menu appeared: close it
@@ -190,16 +193,22 @@ final class AppGrid extends ViewGroup {
   /** iPhone's press: the icon darkens at once (no shrinking) and brightens back over a moment when you let go. */
   static void press(android.widget.ImageView icon,boolean down){
     Object prev=icon.getTag(R.id.rose_slot);if(prev instanceof android.animation.ValueAnimator)((android.animation.ValueAnimator)prev).cancel();
-    if(down){icon.setColorFilter(new android.graphics.PorterDuffColorFilter(0x5C000000,android.graphics.PorterDuff.Mode.SRC_ATOP));return;}
-    if(icon.getColorFilter()==null)return;
+    if(down){shade(icon,0x5C);return;}
+    if(!shaded(icon))return;
     android.animation.ValueAnimator va=android.animation.ValueAnimator.ofInt(0x5C,0).setDuration(220);
-    va.addUpdateListener(an->{int al=(int)an.getAnimatedValue();if(al<=0)icon.clearColorFilter();else icon.setColorFilter(new android.graphics.PorterDuffColorFilter(al<<24,android.graphics.PorterDuff.Mode.SRC_ATOP));});
+    va.addUpdateListener(an->shade(icon,(int)an.getAnimatedValue()));
     icon.setTag(R.id.rose_slot,va);va.start();
   }
   static void cancelPress(android.widget.ImageView icon){
     Object previous=icon.getTag(R.id.rose_slot);if(previous instanceof android.animation.ValueAnimator)((android.animation.ValueAnimator)previous).cancel();
-    icon.setTag(R.id.rose_slot,null);icon.clearColorFilter();
+    icon.setTag(R.id.rose_slot,null);shade(icon,0);
   }
+  /** The pressed darkening: over an app's artwork, or over a glass folder's whole plate. */
+  static void shade(android.widget.ImageView icon,int alpha){
+    if(icon instanceof IconView&&((IconView)icon).glass){((IconView)icon).shade(alpha);return;}
+    if(alpha<=0)icon.clearColorFilter();else icon.setColorFilter(new android.graphics.PorterDuffColorFilter(alpha<<24,android.graphics.PorterDuff.Mode.SRC_ATOP));
+  }
+  static boolean shaded(android.widget.ImageView icon){return icon instanceof IconView&&((IconView)icon).glass?((IconView)icon).shade>0:icon.getColorFilter()!=null;}
   /** The badge is part of the icon: it shrinks with it when pressed, about the icon's centre, as on iPhone. */
   static void pressWith(View badge,View icon,float to){
     if(badge.getVisibility()!=VISIBLE)return;
@@ -227,8 +236,9 @@ final class AppGrid extends ViewGroup {
     final Item item;final IconView icon;final TextView label;final View badge;final TextView count;int shownCount;
     Tile(Context c,Item it){
       super(c);item=it;setClipChildren(false);
-      icon=new IconView(c);if(!it.empty()){PenHover.mark(icon);icon.setImageBitmap(host.icon(it.pkg,iconPx));}
+      icon=new IconView(c);
       icon.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setPath(Squircle.icon(v.getWidth()));o.setAlpha(0.5f);}});
+      if(!it.empty()){PenHover.mark(icon);if(host.glassTile(it.pkg)){icon.setImageBitmap(host.tileIcon(it.pkg,iconPx));Squircle.glassFolder(icon,iconPx);}else icon.setImageBitmap(host.icon(it.pkg,iconPx));}
       // Resting icons use IconView's baked shadow; a live shadow appears only while an icon is lifted.
       LayoutParams ip=new LayoutParams(iconPx,iconPx,Gravity.CENTER_HORIZONTAL|Gravity.TOP);addView(icon,ip);
       label=Glint.text(c,it.name,11.5f,520,Glint.INK);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);label.setGravity(Gravity.CENTER_HORIZONTAL);

@@ -1,6 +1,5 @@
 package dev.glint.launcher;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
@@ -101,7 +100,13 @@ final class LiquidGlass {
       // A circular shoulder: flat in the middle, steepest at the very edge, as a thick slab's rounded rim.
     + "  float rim = 1.0 - sqrt(max(0.0, 1.0 - x * x));\n"
     + "  float m = materialize;\n"
-    + "  float2 disp = -n * (lens * m * rim * smoothstep(0.15, 0.6, gl)) * vscale;\n"
+    + "  float nearPress = 0.0;\n"
+    + "  if (touch.z > 0.0) {\n"
+    + "    float radius = max(1.0, min(rects[0].z-rects[0].x, rects[0].w-rects[0].y));\n"
+    + "    float2 delta = (p - touch.xy) / radius;\n"
+    + "    nearPress = touch.z * (1.0 - smoothstep(0.0, 1.2, dot(delta, delta)));\n"
+    + "  }\n"
+    + "  float2 disp = -n * (lens * (1.0 + 0.8 * nearPress) * m * rim * smoothstep(0.15, 0.6, gl)) * vscale;\n"
       // Local px to window px, including any scale on the view, so scaled glass samples exactly what's behind it.
     + "  float2 q = origin + p * vscale;\n"
       // The rim is clearer than the body: light there is bent in from outside rather than diffused.
@@ -142,6 +147,9 @@ final class LiquidGlass {
     + "  float s = pow(max(facing, 0.0), 3.0) + 0.55 * pow(max(-facing, 0.0), 3.0);\n"
     + "  c *= 1.0 - edgeDark * m * edge * (1.0 - s);\n"
     + "  c += spec * m * edge * s;\n"
+      // A faint return reflection below the bevel, strongest opposite the key light.
+    + "  float returnLight = max(-facing, 0.0) * (1.0 - edge) * rim;\n"
+    + "  c += m * returnLight * (1.0 - c) * 0.32;\n"
       // Fresnel: grazing light off the shoulder brightens the rim a little all the way round.
     + "  c += face.w * m * rim * (0.6 + 0.4 * s);\n"
       // Prism: the highlight's light split into a thin spectrum just inside the edge, red outermost.
@@ -152,11 +160,8 @@ final class LiquidGlass {
     + "    float3 hue = band - float3(dot(band, float3(0.3333)));\n"
     + "    c += prism * m * (0.25 + 0.75 * s) * (hue * 1.6 + band * 0.35);\n"
     + "  }\n"
-    + "  if (touch.z > 0.0) {\n"
-    + "    float R = max(min(rects[0].z - rects[0].x, rects[0].w - rects[0].y) * 1.5, 1.0);\n"
-    + "    float g = 1.0 - smoothstep(0.0, R, distance(p, touch.xy));\n"
-    + "    c += (0.06 + 0.16 * g) * touch.z;\n"
-    + "  }\n"
+      // Reflect the touch along the curved shoulder. Leave the flat reading area clear.
+    + "  c += m * nearPress * (0.38 * edge + 0.22 * rim + 0.025) * (1.0 - 0.75 * c);\n"
     + "  return half4(half3(clamp(c, 0.0, 1.0)) * cover, cover);\n"
     + "}\n";
 
@@ -255,7 +260,9 @@ final class LiquidGlass {
     /** Over a picture the glass can't see (set outside Glint): smoked glass, dark enough for white words on any wallpaper. */
     final Glint.GlassDrawable smoke;
     final float[] rects=new float[16],radii=new float[4];int extra;   // extra members, in local px
-    float press,touchX,touchY,materialize=1f;ValueAnimator anim;
+    float press,touchX,touchY,materialize=1f;
+    private static final float[] LIGHT_UP={.135f,1f},FADE_OUT={.315f,1f};
+    private Spring contact;
     final int[] loc=new int[2],drawnAt={Integer.MIN_VALUE,0};final Paint paint=new Paint();
     // The shaded glass is kept as a GPU layer: an idle Home, or something else animating, only reuses it.
     private final RenderNode node=new RenderNode("liquid-glass");boolean dirty=true;
@@ -271,6 +278,8 @@ final class LiquidGlass {
      * nudge) re-shades at full quality straight away, since its settle shade would cost more than the rough frames save.
      * {@code rough}: it shows a moving-quality shade.
      */
+    private float split=1f,drawnSplit=-1f;
+    private long splitAt;
     private boolean moving,rough;private int streak;
     private final float[] scale=new float[2];
 
@@ -293,7 +302,10 @@ final class LiquidGlass {
       return true;
     }
     private void watch(View v){unwatch();watched=v.getViewTreeObserver();watched.addOnPreDrawListener(follow);}
-    private void unwatch(){if(watched!=null&&watched.isAlive())watched.removeOnPreDrawListener(follow);watched=null;}
+    private void unwatch(){
+      if(watched!=null&&watched.isAlive())watched.removeOnPreDrawListener(follow);
+      watched=null;jumpToCurrentState();
+    }
     /** The host's scale on screen: its own times every ancestor's (no rotation in Glint's glass). */
     float[] screenScale(){
       float sx=host.getScaleX(),sy=host.getScaleY();
@@ -329,20 +341,22 @@ final class LiquidGlass {
       if(!available()||!(c instanceof RecordingCanvas)){fallback.setBounds(b);fallback.draw(c);return;}
       host.getLocationInWindow(loc);float dm=dim();
       boolean moved=loc[0]!=drawnAt[0]||loc[1]!=drawnAt[1];
-      // Still moving: a rough shade at the new place. Come to rest: one full-quality shade where it stopped.
-      boolean settle=rough&&!moving&&!moved;
-      if(dirty||moved||settle||Math.abs(dm-drawnDim)>0.004f||!node.hasDisplayList()){
-        boolean fine=!(moving&&moved);
-        if(!shade(b,dm,fine))return;
-        drawnAt[0]=loc[0];drawnAt[1]=loc[1];drawnDim=dm;dirty=false;rough=!fine;
+      // Fade dispersion back as motion settles. Stop scheduling frames once cached at full quality.
+      long now=android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+      float dt=Math.min(50,now-splitAt);splitAt=now;
+      if(moving&&moved)split=0f;
+      else if(split<1f)split=StudioMotion.enabled(host.getContext())?Math.min(1f,split+dt/220f):1f;
+      if(dirty||moved||split!=drawnSplit||Math.abs(dm-drawnDim)>0.004f||!node.hasDisplayList()){
+        if(!shade(b,dm,split*split*(3f-2f*split)))return;
+        drawnAt[0]=loc[0];drawnAt[1]=loc[1];drawnDim=dm;dirty=false;drawnSplit=split;
       }
-      // A rough shade always gets a next frame, so the rest frame (and its full-quality shade) is never skipped.
+      rough=split<1f;
       if(rough)host.postInvalidateOnAnimation();
       int save=c.save();c.translate(b.left,b.top);if(shadedScale!=1f)c.scale(1f/shadedScale,1f/shadedScale);((RecordingCanvas)c).drawRenderNode(node);c.restoreToCount(save);
     }
 
     /** Re-runs the glass shader into the cached layer. */
-    private boolean shade(Rect b,float dm,boolean fine){
+    private boolean shade(Rect b,float dm,float fine){
       try{
         reshades++;perf();
         float d=host.getResources().getDisplayMetrics().density;
@@ -361,7 +375,7 @@ final class LiquidGlass {
         }
         // Calm at rest so words on the glass stay crisp; the drama lives in the drop under the finger (LiquidTouch).
         // Under the finger it comes alive: the rim bends further and splits colour more, then settles back.
-        g.setFloatUniform("disperse",fine?(clear?0.12f:0.08f)+0.16f*press:0f);
+        g.setFloatUniform("disperse",fine*((clear?0.12f:0.08f)+0.16f*press));
         g.setFloatUniform("prism",(clear?0.05f:0.03f)+0.05f*press);
         g.setFloatUniform("dim",dm);
         // A photo is calmed behind every glass alike, so words read on any picture; Daylight was drawn to be read on already.
@@ -379,7 +393,7 @@ final class LiquidGlass {
         // Larger glass folds more light in at the rim (Apple's lens reaches past its rim depth); thin pills stay gentle
         // because their whole height is rim and carries words.
         boolean thin=Math.min(b.width(),b.height())<40*d;
-        g.setFloatUniform("lens",bevel*(thin?0.9f:1.45f)*(1f+0.8f*press));
+        g.setFloatUniform("lens",bevel*(thin?0.9f:1.45f));
         // The key light comes from above and slides with the tilt, so highlights travel round the rim as you move.
         float lx=-0.35f+Glint.clamp(bd.tiltX,-1,1)*0.55f,ly=-1f+Math.abs(Glint.clamp(bd.tiltY,-1,1))*0.25f;float len=(float)Math.hypot(lx,ly);
         g.setFloatUniform("light",lx/len,ly/len);
@@ -409,14 +423,30 @@ final class LiquidGlass {
     @Override protected boolean onStateChange(int[] state){
       boolean down=false;for(int s:state)if(s==android.R.attr.state_pressed)down=true;
       float target=down?1f:0f;
-      if(anim!=null)anim.cancel();
-      if(!StudioMotion.enabled(host.getContext())){press=target;changed();return true;}
-      anim=ValueAnimator.ofFloat(press,target);anim.setDuration(down?140:420);
-      anim.setInterpolator(down?new android.view.animation.DecelerateInterpolator(2f):new android.view.animation.DecelerateInterpolator(1.2f));
-      anim.addUpdateListener(a->{press=(float)a.getAnimatedValue();changed();});anim.start();
+      // Focus, selection and enabled changes also reach here. They must never restart the reflection.
+      if((contact==null?press:contact.target)==target)return false;
+      if(!available()||GlassWallpaper.blind()||!host.isAttachedToWindow()||!StudioMotion.enabled(host.getContext())){
+        if(contact!=null)contact.snapQuiet(target);else setPress(target);
+        return true;
+      }
+      // Keep the light's velocity when a tap reverses or interrupts a release. The surface already
+      // votes for its own frame rate, so the light should never reset that vote when it settles.
+      if(contact==null)contact=new Spring(null,press,this::setPress,.001f);
+      contact.tune(down?LIGHT_UP:FADE_OUT).to(target);
       return true;
     }
-    @Override public void setHotspot(float x,float y){Rect b=getBounds();touchX=x-b.left;touchY=y-b.top;if(press>0)changed();}
+    private void setPress(float value){
+      float next=Math.max(0f,Math.min(1f,value));
+      if(press!=next){press=next;changed();}
+    }
+    @Override public void jumpToCurrentState(){
+      if(contact!=null&&contact.running)contact.snapQuiet(contact.target);
+    }
+    @Override public void setHotspot(float x,float y){
+      Rect b=getBounds();x-=b.left;y-=b.top;
+      if(x==touchX&&y==touchY)return;
+      touchX=x;touchY=y;if(press>0)changed();
+    }
     @Override public void getOutline(Outline o){Rect b=getBounds();float r=Math.min(radiusDp*host.getResources().getDisplayMetrics().density,Math.min(b.width(),b.height())/2f);o.setRoundRect(b,r);o.setAlpha(0.6f);}
     @Override public void setAlpha(int a){}
     @Override public void setColorFilter(ColorFilter f){}

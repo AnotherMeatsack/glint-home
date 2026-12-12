@@ -87,6 +87,8 @@ String c=(channel+" "+(category==null?"":category)).toLowerCase(java.util.Locale
     @Override public void onPlaybackStateChanged(PlaybackState state){readMedia();}
     @Override public void onMetadataChanged(MediaMetadata m){readMedia();}
     @Override public void onSessionDestroyed(){readMedia();}
+    // Casting can change the route without changing title, position or playback state.
+    @Override public void onAudioInfoChanged(MediaController.PlaybackInfo info){emit(MEDIA);}
   };
   final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged=list->main.post(this::bindMedia);
 

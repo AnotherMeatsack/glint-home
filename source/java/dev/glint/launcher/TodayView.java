@@ -909,7 +909,6 @@ final class TodayView extends FrameLayout {
       WeatherFeed.Now w=WeatherFeed.get(h);
       if(w!=n){n=w;face.bind(w);}
       WeatherFeed.refresh(h,false);
-      card.setContentDescription(w.valid()?"Weather, "+(w.place.isEmpty()?"":w.place+", ")+Math.round(w.temp)+" degrees, "+w.condition+". High "+Math.round(w.high)+", low "+Math.round(w.low)+".":"Weather, updating");
     }
     @Override boolean animating(){return motion&&n!=null&&n.valid();}
     @Override boolean fast(){return false;}
@@ -929,19 +928,69 @@ final class TodayView extends FrameLayout {
     void glass(LiquidGlass.Surface g,int alpha){
       glass=g;tintAlpha=alpha;
       // White words on clear glass: a soft shadow keeps them readable over bright weather and bright wallpaper.
-      for(Paint p:new Paint[]{place,temp,cond,hl,hour,htemp})p.setShadowLayer(dpf(3),0,dpf(0.5f),0x4D000000);
+      for(Paint p:new Paint[]{place,temp,cond,hl,hour,htemp,probability})p.setShadowLayer(dpf(3),0,dpf(0.5f),0x4D000000);
       colours();
     }String tempText="",condText="",hlText="",placeText="";
-    final String[] hourLabel=new String[6],hourTemp=new String[6];final int[] hourCode=new int[6];int hours;
-    WeatherFace(){super(h);place.setTextAlign(Paint.Align.LEFT);hour.setTextAlign(Paint.Align.CENTER);htemp.setTextAlign(Paint.Align.CENTER);cond.setTextAlign(Paint.Align.RIGHT);hl.setTextAlign(Paint.Align.RIGHT);}
+    final String[] hourLabel=new String[6],hourTemp=new String[6],chance=new String[6];
+    final float[] chanceWidth=new float[6];
+    final float minColumn=Math.max(dpf(39),Math.max(hour.measureText("12PM"),htemp.measureText("−100°"))+dpf(5));
+    String visiblePlace="";
+    final boolean[] hourDay=new boolean[6];
+    final int[] hourCode=new int[6];
+    final Paint probability=ink(10,680,0xFFFFFFFF),shade=fill(0xFFFFFFFF);
+    final Path crescent=new Path();
+    int hours;
+    WeatherFace(){super(h);
+      crescent.moveTo(.32f,-.83f);
+      crescent.cubicTo(-.36f,-.22f,.18f,.62f,.89f,.36f);
+      crescent.cubicTo(.36f,1.4f,-1.04f,.91f,-.92f,-.08f);
+      crescent.cubicTo(-.86f,-.64f,-.31f,-1.06f,.32f,-.83f);
+      crescent.close();
+      place.setTextAlign(Paint.Align.LEFT);hour.setTextAlign(Paint.Align.CENTER);htemp.setTextAlign(Paint.Align.CENTER);cond.setTextAlign(Paint.Align.RIGHT);hl.setTextAlign(Paint.Align.RIGHT);}
+    void fitPlace(){
+      float width=getWidth()-dpf(64);
+      if(width<=0||place.measureText(placeText)<=width){visiblePlace=placeText;return;}
+      int count=place.breakText(placeText,true,Math.max(0,width-place.measureText("…")),null);
+      visiblePlace=placeText.substring(0,count).trim()+"…";
+    }
+    final android.content.SharedPreferences.OnSharedPreferenceChangeListener unitListener=(prefs,key)->{
+      if(key==null||"unit".equals(key))bind(n);
+    };
+    @Override protected void onAttachedToWindow(){
+      super.onAttachedToWindow();
+      h.getSharedPreferences(WeatherData.PREFS,0).registerOnSharedPreferenceChangeListener(unitListener);
+      if(n!=null)bind(n);
+    }
+    @Override protected void onDetachedFromWindow(){
+      h.getSharedPreferences(WeatherData.PREFS,0).unregisterOnSharedPreferenceChangeListener(unitListener);
+      super.onDetachedFromWindow();
+    }
     void bind(WeatherFeed.Now w){
       n=w;
-      if(w==null||!w.valid()){placeText="Weather";tempText="—";condText="Updating…";hlText="";hours=0;cloud=rain=snow=storm=fog=0;day=true;colours();invalidate();return;}
+      View card=getParent() instanceof View?(View)getParent():null;
+      if(card!=null&&(w==null||!w.valid()))card.setContentDescription("Weather, updating");
+      if(w==null||!w.valid()){placeText="Weather";tempText="—";condText="Updating…";hlText="";hours=0;cloud=rain=snow=storm=fog=0;day=true;fitPlace();colours();invalidate();return;}
       day=w.day;cloud=w.cloud;rain=w.rain;snow=w.snow;storm=w.storm;fog=w.fog;
-      placeText=w.place.isEmpty()?"My Location":w.place;tempText=Math.round(w.temp)+"°";condText=w.condition;hlText="H:"+Math.round(w.high)+"°  L:"+Math.round(w.low)+"°";
-      hours=0;SimpleDateFormat f=new SimpleDateFormat("ha",Locale.US);
-      for(long[] hr:w.hours){if(hours>=6)break;hourLabel[hours]=hours==0?"Now":f.format(new Date(hr[0]));hourTemp[hours]=Math.round(hr[1]/10f)+"°";hourCode[hours]=(int)hr[2];hours++;}
-      colours();invalidate();
+      WeatherData.Units units=WeatherData.units(h);
+      int current=WeatherFeed.degrees(w.temp,units.f),high=WeatherFeed.degrees(w.high,units.f),low=WeatherFeed.degrees(w.low,units.f);
+      placeText=w.place.isEmpty()?"My Location":w.place;tempText=current+"°";condText=w.condition;hlText="H:"+high+"°  L:"+low+"°";
+      if(card!=null)card.setContentDescription("Weather, "+placeText+", "+current+" degrees "+(units.f?"Fahrenheit":"Celsius")+", "+w.condition+". High "+high+", low "+low+".");
+      hours=0;
+      SimpleDateFormat f=new SimpleDateFormat(units.h24?"HH":"ha",Locale.US);
+      Calendar clock=Calendar.getInstance();
+      for(long[] hr:w.hours){
+        if(hours>=6)break;
+        int i=hours++;
+        clock.setTimeInMillis(hr[0]);
+        int local=clock.get(Calendar.HOUR_OF_DAY);
+        hourLabel[i]=i==0?"Now":f.format(clock.getTime());
+        hourTemp[i]=i==0?tempText:WeatherFeed.degrees(hr[1]/10f,units.f)+"°";
+        hourCode[i]=i==0?w.code:(int)hr[2];
+        hourDay[i]=i==0?day:(hr.length>4&&hr[4]>=0?hr[4]==1:local>=7&&local<18);
+        chance[i]=hr.length>3&&hr[3]>=30&&hr[3]<=100?hr[3]+"%":null;
+        chanceWidth[i]=chance[i]==null?0:probability.measureText(chance[i]);
+      }
+      fitPlace();colours();invalidate();
     }
     /** iPhone's Weather palette: the sky's real colour for the condition and the time of day. */
     void colours(){
@@ -962,7 +1011,11 @@ final class TodayView extends FrameLayout {
       glow.setShader(new RadialGradient(0,0,dpf(70),new int[]{day?0x99FFE39A:0x55C9D6FF,0x00FFE39A},null,Shader.TileMode.CLAMP));
       cloudP.setShader(new RadialGradient(0,0,100,new int[]{day?0xFFFFFFFF:0xFFB8C4D8,day?0x99FFFFFF:0x80B8C4D8,0x00FFFFFF},new float[]{0,0.45f,1},Shader.TileMode.CLAMP));
     }
-    @Override protected void onSizeChanged(int w,int hh,int ow,int oh){colours();}
+    @Override protected void onSizeChanged(int w,int hh,int ow,int oh){
+      colours();
+      fitPlace();
+      if(hh>0)shade.setShader(new LinearGradient(0,0,0,hh,0x0A03122A,0x5303122A,Shader.TileMode.CLAMP));
+    }
     float hash(float x){float p=(float)(x*0.1031-Math.floor(x*0.1031));p*=p+33.33f;p*=p+p;return p-(float)Math.floor(p);}
     @Override protected void onDraw(Canvas c){
       float w=getWidth(),hh=getHeight();double t=motion?tt:0;
@@ -988,9 +1041,10 @@ final class TodayView extends FrameLayout {
       if(snow>0.05f){int count=(int)(14+30*snow);
         for(int i=0;i<count;i++){float x=hash(i*2.31f)*w+(float)Math.sin(t*0.9+i)*dpf(8),sp=dpf(22+18*hash(i*1.7f));float y=(float)((hash(i*5.9f)*hh+t*sp)%(hh+dpf(4)))-dpf(2);c.drawCircle(x,y,dpf(1.4f+1.2f*hash(i*9.1f)),flakeP);}}
       if(storm>0.3f){float f=(float)Math.pow(Math.max(0,Math.sin(t*0.61)*Math.sin(t*1.73+1)*Math.sin(t*0.29+2)),10);if(f>0.01f){flashP.setAlpha((int)(170*f));c.drawRect(0,0,w,hh,flashP);}}
+      c.drawRect(0,0,w,hh,shade);
       // The reading.
       float pad=dpf(16),y=pad+place.getTextSize();
-      c.drawText(placeText,pad,y,place);
+      c.drawText(visiblePlace,pad,y,place);
       c.drawText(tempText,pad-dpf(1),y+temp.getTextSize()*0.95f,temp);
       float rx=w-pad;
       if(n!=null&&n.valid())drawIcon(c,n.code,day,rx-dpf(11),pad+dpf(10),dpf(11));
@@ -998,15 +1052,26 @@ final class TodayView extends FrameLayout {
       c.drawText(hlText,rx,pad+dpf(60),hl);
       // A short card (landscape rows, larger Display size or text) drops the hourly row rather than overlap the reading.
       float readingBottom=Math.max(y+temp.getTextSize()*0.95f+temp.descent(),pad+dpf(60)+hl.descent());
-      if(hours>0&&readingBottom+dpf(8)<=hh-dpf(66)){
-        float rowTop=hh-dpf(60);c.drawRect(pad,rowTop-dpf(6),w-pad,rowTop-dpf(6)+Math.max(1,dpf(0.6f)),line);
-        float cw=(w-2*pad)/6f;
-        for(int i=0;i<hours;i++){float cx=pad+cw*(i+0.5f);c.drawText(hourLabel[i],cx,rowTop+dpf(10),hour);drawIcon(c,hourCode[i],day||i>0&&isDayHour(i),cx,rowTop+dpf(25),dpf(8));c.drawText(hourTemp[i],cx,rowTop+dpf(50),htemp);}
+      if(hours>0&&readingBottom+dpf(5)<=hh-dpf(69)){
+        float rowTop=hh-dpf(63);c.drawRect(pad,rowTop-dpf(6),w-pad,rowTop-dpf(6)+Math.max(1,dpf(0.6f)),line);
+        int columns=Math.min(hours,Math.max(1,(int)((w-2*pad)/minColumn)));
+        float cw=(w-2*pad)/columns;
+        for(int i=0;i<columns;i++){
+          float cx=pad+cw*(i+.5f);
+          c.drawText(hourLabel[i],cx,rowTop+dpf(10),hour);
+          float width=chanceWidth[i];
+          if(width>0&&width+dpf(20)<=cw){
+            float left=cx-(width+dpf(16))/2;
+            drawIcon(c,hourCode[i],hourDay[i],left+dpf(6),rowTop+dpf(25),dpf(6));
+            c.drawText(chance[i],left+dpf(16),rowTop+dpf(29),probability);
+          }else drawIcon(c,hourCode[i],hourDay[i],cx,rowTop+dpf(25),dpf(8));
+          c.drawText(hourTemp[i],cx,rowTop+dpf(50),htemp);
+        }
       }
     }
     /** A soft, feathered puff of cloud (one shared radial gradient, scaled). */
     void puff(Canvas c,float x,float y,float r){c.save();c.translate(x,y);c.scale(r/100f,r/100f*0.62f);c.drawCircle(0,0,100,cloudP);c.restore();}
-    boolean isDayHour(int i){if(n==null||i>=n.hours.size())return day;Calendar k=Calendar.getInstance();k.setTimeInMillis(n.hours.get(i)[0]);int hr=k.get(Calendar.HOUR_OF_DAY);return hr>=7&&hr<18;}
+
     /** Small condition symbols in the spirit of SF Symbols: sun, moon, cloud, rain, snow, bolt, fog. */
     void drawIcon(Canvas c,int code,boolean isDay,float cx,float cy,float r){
       boolean clear=code<=1,partly=code==2,fogC=code==45||code==48,rainC=code>=51&&code<=67||code>=80&&code<=82,snowC=code>=71&&code<=77||code==85||code==86,stormC=code>=95;
@@ -1014,7 +1079,7 @@ final class TodayView extends FrameLayout {
       if(clear||partly){
         float sx=partly?cx-r*0.45f:cx,sy=partly?cy-r*0.35f:cy,sr=partly?r*0.55f:r*0.62f;
         if(isDay){sunFill.setColor(0xFFFFD35C);c.drawCircle(sx,sy,sr*0.62f,sunFill);if(!partly)for(int k=0;k<8;k++){double a=k*Math.PI/4;c.drawLine(sx+(float)Math.cos(a)*sr*0.85f,sy+(float)Math.sin(a)*sr*0.85f,sx+(float)Math.cos(a)*sr*1.15f,sy+(float)Math.sin(a)*sr*1.15f,glyph);}}
-        else{sunFill.setColor(0xFFE9EEFF);c.drawCircle(sx,sy,sr*0.7f,sunFill);}
+        else{sunFill.setColor(0xFFE9EEFF);c.save();c.translate(sx,sy);c.scale(sr*1.28f,sr*1.28f);c.drawPath(crescent,sunFill);c.restore();}
         if(!partly)return;
       }
       // Cloud body
@@ -1331,15 +1396,12 @@ final class TodayView extends FrameLayout {
   // ==========================================================================================
 
   final class NowPlaying extends Live {
-    final FrameLayout wrap;final Card c;final ImageView backdrop,art,play;final TextView app,title,artist;final Eq eq;final Progress bar;
+    final FrameLayout wrap;final Card c;final MusicGlass backdrop;final ImageView art,play;final TextView app,title,artist;final Progress bar;
     LiveHub.Media m;Bitmap shownArt;String shownPkg="";boolean playing,shown;long pos,posAt,duration;float speed=1;
     NowPlaying(){
       wrap=new FrameLayout(h);
       c=new Card(MEDIUM);card=c;c.setClipToOutline(true);
-      backdrop=new ImageView(h);backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);backdrop.setAlpha(0.5f);
-      backdrop.setRenderEffect(RenderEffect.createChainEffect(
-        RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(new float[]{.6f,0,0,0,0, 0,.6f,0,0,0, 0,0,.6f,0,0, 0,0,0,1,0})),
-        RenderEffect.createBlurEffect(dpf(36),dpf(36),Shader.TileMode.CLAMP)));
+      backdrop=new MusicGlass(h,true);
       c.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
       LinearLayout col=Today.column(h);col.setPadding(dp(16),dp(14),dp(16),dp(12));
       LinearLayout top=Today.row(h);
@@ -1351,10 +1413,11 @@ final class TodayView extends FrameLayout {
       title=Glint.text(h,"",16,650,Glint.INK);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);title.setPadding(0,dp(3),0,0);words.addView(title);
       artist=Glint.text(h,"",13.5f,450,Glint.INK2);artist.setMaxLines(1);artist.setEllipsize(TextUtils.TruncateAt.END);words.addView(artist);
       top.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-      eq=new Eq();LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(dp(22),dp(20));ep.gravity=Gravity.TOP;ep.topMargin=dp(2);top.addView(eq,ep);
+      top.addView(backdrop.button,new LinearLayout.LayoutParams(dp(42),dp(44)));
       col.addView(top);
       col.addView(new View(h),new LinearLayout.LayoutParams(1,0,1));
       LinearLayout bottom=Today.row(h);
+      backdrop.header=top;backdrop.footer=bottom;
       bar=new Progress(this);bottom.addView(bar,new LinearLayout.LayoutParams(0,dp(20),1));
       play=new ImageView(h);int pp=dp(12);play.setPadding(pp,pp,pp,pp);play.setBackground(Glint.glass(h,21,0x29FFFFFF));
       LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(dp(42),dp(42));plp.leftMargin=dp(14);bottom.addView(play,plp);
@@ -1372,24 +1435,29 @@ final class TodayView extends FrameLayout {
       // Our own optimistic state decides, so two quick taps never send the same command twice.
       if(playing)h.hub.pause();else h.hub.play();
       if(playing){pos=position();posAt=0;}else posAt=SystemClock.elapsedRealtime();   // the bar keeps its place across the tap
-      playing=!playing;glyph();go(eq.amp,playing?1:0);eq.invalidate();bar.invalidate();kick();
+      playing=!playing;glyph();bar.invalidate();kick();
     }
     void glyph(){play.setImageDrawable(Glyphs.make(h,playing?"pause":"play",Glint.INK));play.setContentDescription(playing?"Pause":"Play");}
     @Override void update(long now){
       LiveHub.Media nm=h.hub.media();
-      if(nm==null){m=null;if(shown)hideCard();return;}
+      backdrop.bind(nm);bar.fillP.setColor(backdrop.elapsed);
+      if(nm==null){
+        m=null;shownArt=null;shownPkg="";art.setImageDrawable(null);
+        title.setText("");artist.setText("");app.setText("");card.setContentDescription(null);
+        if(shown)hideCard();return;
+      }
       boolean appear=!shown;m=nm;
       if(appear)showCard();
       Today.tick(title,nm.title);Today.tick(artist,nm.artist.isEmpty()?nm.app:nm.artist);app.setText(nm.app.toUpperCase(Locale.US));
       if(nm.art!=shownArt||!nm.pkg.equals(shownPkg)){
         shownArt=nm.art;shownPkg=nm.pkg;
-        if(nm.art!=null){art.setImageBitmap(nm.art);backdrop.setImageBitmap(nm.art);}else{art.setImageBitmap(h.icon(nm.pkg,dp(64)));backdrop.setImageDrawable(null);}
+        if(nm.art!=null){art.setImageBitmap(nm.art);}else{art.setImageBitmap(h.icon(nm.pkg,dp(64)));}
       }
       boolean was=playing;playing=nm.playing;duration=nm.duration;
       // LiveHub keeps position current in place; no binder call per update.
       pos=nm.position;posAt=nm.state==PlaybackState.STATE_PLAYING?nm.positionUpdateTime:0;speed=nm.speed<=0?1:nm.speed;
       if(was!=playing||appear)glyph();
-      go(eq.amp,playing?1:0);eq.invalidate();bar.invalidate();
+      bar.invalidate();
       card.setContentDescription("Now Playing. "+nm.title+(nm.artist.isEmpty()?"":" by "+nm.artist)+(playing?", playing":", paused")+", in "+nm.app+".");
     }
     void showCard(){
@@ -1402,23 +1470,8 @@ final class TodayView extends FrameLayout {
       if(motion&&visibleNow()){Spring.on(c,Spring.SCALE).tune(Spring.SNAPPY).to(0.96f);Spring.on(c,Spring.ALPHA).tune(Spring.SNAPPY).to(0,()->{if(!shown){wrap.setVisibility(GONE);Spring.on(c,Spring.SCALE).snap(1);Spring.on(c,Spring.ALPHA).snap(1);}});}
       else wrap.setVisibility(GONE);
     }
-    @Override boolean animating(){return shown&&(motion&&playing||eq.amp.moving());}
-    @Override void frame(float dt){eq.amp.step(dt);eq.tick(true);if(duration>0&&playing)bar.tick(false);}
-  }
-
-  /** Equalizer: four bars driven by layered sines while playing, easing down to a flat line when paused. */
-  final class Eq extends Drawn {
-    final Paint p=fill(Glint.INK);final RectF r=new RectF();final Val amp=new Val(0,new float[]{0.5f,1f},0.001f);
-    final float[] f1={1.3f,1.9f,1.6f,2.2f},f2={2.9f,2.3f,3.4f,2.6f},ph={0,1.3f,2.6f,0.7f};
-    Eq(){super(h);}
-    @Override protected void onDraw(Canvas c){
-      float w=getWidth(),hh=getHeight(),bw=dpf(3),g=(w-4*bw)/3,a=amp.v<0?0:amp.v;
-      for(int i=0;i<4;i++){
-        double s=0.5+0.25*Math.sin(tt*2*Math.PI*f1[i]+ph[i])+0.25*Math.sin(tt*2*Math.PI*f2[i]+ph[i]*1.7);
-        float level=0.16f+(float)(a*0.84*s),bh=Math.max(bw,hh*Math.min(1,level)),x=i*(bw+g);
-        r.set(x,hh-bh,x+bw,hh);c.drawRoundRect(r,bw/2,bw/2,p);
-      }
-    }
+    @Override boolean animating(){return shown&&motion&&playing&&duration>0;}
+    @Override void frame(float dt){bar.tick(false);}
   }
 
   final class Progress extends Drawn {

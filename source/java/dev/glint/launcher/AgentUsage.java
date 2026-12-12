@@ -32,7 +32,7 @@ final class AgentUsage extends LinearLayout {
       LinearLayout tile=Today.column(h);
       if(!compact){tile.setPadding(dp(10),dp(7),dp(10),dp(7));tile.setBackground(Glint.glass(h,12,0x10FFFFFF));}
       else tile.setPadding(0,0,0,dp(3));
-      labels[k]=Glint.text(h,"",11,580,Glint.INK2);
+      labels[k]=Glint.text(h,"",11,580,Glint.INK);
       labels[k].setSingleLine();
       labels[k].setEllipsize(TextUtils.TruncateAt.END);
       tile.addView(labels[k]);
@@ -133,7 +133,7 @@ final class AgentUsage extends LinearLayout {
       super(h,AgentWorkspace.name(selected)+" weekly allowance");
       order=selected.equals("claude")?new String[]{"claude","codex"}:PROVIDERS;
       workspace=h.workspace();
-      connection=Glint.text(h,"",13,550,Glint.INK2);
+      connection=Glint.text(h,"",13,550,Glint.INK);
       content.addView(connection);
       for(int k=0;k<PROVIDERS.length;k++){
         TextView name=Glint.text(h,AgentWorkspace.name(order[k]),16,650,Glint.INK);
@@ -146,7 +146,7 @@ final class AgentUsage extends LinearLayout {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,Glint.dp(h,5));
         lp.topMargin=Glint.dp(h,9);lp.bottomMargin=Glint.dp(h,9);
         content.addView(meters[k],lp);
-        details[k]=Glint.text(h,"",13,450,Glint.INK2);
+        details[k]=Glint.text(h,"",13,450,Glint.INK);
         details[k].setLineSpacing(0,1.15f);
         content.addView(details[k]);
       }
@@ -163,7 +163,7 @@ final class AgentUsage extends LinearLayout {
         JSONObject source=source(workspace,provider,now),r=readingIn(source,provider);
         boolean valid=valid(r,now),live=live(r,sourceConnected(workspace,source,now),now);
         text(values[k],valid?percent(r)+" left":"Unavailable");
-        values[k].setTextColor(valid?Glint.INK:Glint.INK3);
+        values[k].setTextColor(Glint.INK);
         meters[k].set(valid?(float)r.optDouble("remainingPercent"):-1,live);
         String detail;
         if(valid){

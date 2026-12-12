@@ -95,34 +95,35 @@ final class GlintWidgets {
   // ------------------------------------------------------------------------------------------
   /** Now Playing: album art glows behind the card; controls answer immediately. */
   static final class MusicPage extends FrameLayout {
-    final HomeActivity h;final ImageView backdrop,art;final TextView title,artist,app;final ImageView play,prev,next;final View progress,track,turnOn;final LinearLayout content;LiveHub.Media media;FrameLayout bar;int access=LiveHub.LIVE;Bitmap placeholder;
+    final HomeActivity h;final MusicGlass backdrop;final ImageView art;final TextView title,artist,app;final ImageView play,prev,next;final View progress,track,turnOn;final LinearLayout content;LiveHub.Media media;FrameLayout bar;int access=LiveHub.LIVE;Bitmap placeholder;
     final Runnable tick=new Runnable(){public void run(){updateProgress();if(media!=null&&media.playing&&isShown())postDelayed(this,1000);}};
     MusicPage(HomeActivity h){
       super(h);this.h=h;LiquidGlass.apply(this,26,LiquidGlass.Style.REGULAR,Glint.CARD_TINT);setClipToOutline(true);
-      backdrop=new ImageView(h);backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);backdrop.setAlpha(0.55f);
-      if(android.os.Build.VERSION.SDK_INT>=31)backdrop.setRenderEffect(RenderEffect.createChainEffect(RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(new float[]{.55f,0,0,0,0, 0,.55f,0,0,0, 0,0,.55f,0,0, 0,0,0,1,0})),RenderEffect.createBlurEffect(Glint.dp(h,40),Glint.dp(h,40),Shader.TileMode.CLAMP)));
+      backdrop=new MusicGlass(h,false);
       addView(backdrop,new LayoutParams(-1,-1));
-      content=Today.column(h);content.setPadding(Glint.dp(h,18),Glint.dp(h,16),Glint.dp(h,18),Glint.dp(h,14));
+      content=Today.column(h);content.setPadding(Glint.dp(h,16),Glint.dp(h,10),Glint.dp(h,16),Glint.dp(h,2));
       LinearLayout top=Today.row(h);
       art=new ImageView(h);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setClipToOutline(true);
       art.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),Glint.dp(h,12));}});art.setElevation(Glint.dp(h,4));
-      top.addView(art,new LinearLayout.LayoutParams(Glint.dp(h,72),Glint.dp(h,72)));
+      top.addView(art,new LinearLayout.LayoutParams(Glint.dp(h,56),Glint.dp(h,56)));
       LinearLayout words=Today.column(h);words.setPadding(Glint.dp(h,14),0,0,0);
-      app=Glint.caps(h,"",Glint.INK3);words.addView(app);
-      title=Glint.text(h,"",17,650,Glint.INK);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);title.setPadding(0,Glint.dp(h,3),0,0);words.addView(title);
+      app=Glint.caps(h,"",Glint.INK2);app.setSingleLine();app.setEllipsize(TextUtils.TruncateAt.END);words.addView(app);
+      title=Glint.text(h,"",17,650,Glint.INK);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);title.setPadding(0,Glint.dp(h,3),0,0);words.addView(title);
       artist=Glint.text(h,"",13.5f,450,Glint.INK2);artist.setSingleLine();artist.setEllipsize(TextUtils.TruncateAt.END);words.addView(artist);
       top.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+      top.addView(backdrop.button,new LinearLayout.LayoutParams(Glint.dp(h,44),Glint.dp(h,44)));
       content.addView(top);
-      bar=new FrameLayout(h);
-      track=new View(h);GradientDrawable tb=new GradientDrawable();tb.setColor(0x33FFFFFF);tb.setCornerRadius(Glint.dp(h,2));track.setBackground(tb);bar.addView(track,new FrameLayout.LayoutParams(-1,Glint.dp(h,4),Gravity.CENTER_VERTICAL));
-      progress=new View(h);GradientDrawable pb=new GradientDrawable();pb.setColor(0xE6FFFFFF);pb.setCornerRadius(Glint.dp(h,2));progress.setBackground(pb);progress.setPivotX(0);bar.addView(progress,new FrameLayout.LayoutParams(-1,Glint.dp(h,4),Gravity.CENTER_VERTICAL));
-      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,Glint.dp(h,14));bp.topMargin=Glint.dp(h,12);content.addView(bar,bp);
+      content.addView(new View(h),new LinearLayout.LayoutParams(1,0,1));
+      bar=new FrameLayout(h);backdrop.header=top;backdrop.footer=bar;
+      track=new View(h);GradientDrawable tb=new GradientDrawable();tb.setColor(0x33FFFFFF);tb.setCornerRadius(Glint.dp(h,2));track.setBackground(tb);bar.addView(track,new FrameLayout.LayoutParams(-1,Glint.dp(h,2.5f),Gravity.CENTER_VERTICAL));
+      progress=new View(h);GradientDrawable pb=new GradientDrawable();pb.setColor(0xE6FFFFFF);pb.setCornerRadius(Glint.dp(h,2));progress.setBackground(pb);progress.setPivotX(0);bar.addView(progress,new FrameLayout.LayoutParams(-1,Glint.dp(h,2.5f),Gravity.CENTER_VERTICAL));
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,Glint.dp(h,8));content.addView(bar,bp);
       LinearLayout controls=Today.row(h);controls.setGravity(Gravity.CENTER);
       prev=button("prev","Previous",()->h.hub.previous());play=button("play","Play",()->{if(media!=null&&media.playing)h.hub.pause();else h.hub.play();});next=button("next","Next",()->h.hub.next());
       controls.addView(prev,new LinearLayout.LayoutParams(Glint.dp(h,64),Glint.dp(h,48)));controls.addView(play,new LinearLayout.LayoutParams(Glint.dp(h,76),Glint.dp(h,48)));controls.addView(next,new LinearLayout.LayoutParams(Glint.dp(h,64),Glint.dp(h,48)));
       // Access off: one honest action where the transport controls would be. Opening Settings is a launch, so it's silent.
       turnOn=Today.pill(h,"Turn on",null,()->MediaAccess.guide(h));turnOn.setContentDescription("Turn on Now Playing");turnOn.setVisibility(GONE);controls.addView(turnOn,new LinearLayout.LayoutParams(-2,Glint.dp(h,44)));
-      content.addView(controls,new LinearLayout.LayoutParams(-1,0,1));
+      content.addView(controls,new LinearLayout.LayoutParams(-1,Glint.dp(h,48)));
       addView(content,new LayoutParams(-1,-1));
       setOnClickListener(v->{
         if(media!=null)h.launch(media.pkg,art);   // Home's own launch, so the player grows out of the art
@@ -133,29 +134,45 @@ final class GlintWidgets {
         }
       });
     }
+    @Override protected void onMeasure(int ws,int hs){
+      int height=MeasureSpec.getSize(hs);
+      boolean shortCard=height<Glint.dp(h,144);
+      int side=Glint.dp(h,shortCard?12:16);
+      if(content.getPaddingLeft()!=side)content.setPadding(side,Glint.dp(h,shortCard?6:10),side,Glint.dp(h,2));
+      int size=Glint.dp(h,shortCard?42:height>=Glint.dp(h,214)?72:56);
+      art.getLayoutParams().width=art.getLayoutParams().height=size;
+      app.setVisibility(shortCard?GONE:VISIBLE);
+      super.onMeasure(ws,hs);
+    }
     ImageView button(String glyph,String label,Runnable r){ImageView b=new ImageView(h);b.setImageDrawable(Glyphs.make(h,glyph,Glint.INK));b.setPadding(Glint.dp(h,11),Glint.dp(h,11),Glint.dp(h,11),Glint.dp(h,11));b.setContentDescription(label);b.setOnClickListener(v->{Haptics.confirm(v);r.run();});StudioMotion.press(b,0.84f);return b;}
     void update(LiveHub.Media m){
-      media=m;
+      media=m;removeCallbacks(tick);backdrop.bind(m);
+      backdrop.button.setVisibility(m==null?GONE:VISIBLE);
+      ((GradientDrawable)progress.getBackground()).setColor(backdrop.elapsed);
       if(m==null){
         // Say what's true: access off (and how to fix it), still connecting, or on with nothing playing.
         access=LiveHub.access(h);boolean off=MediaAccess.off(access);
         Today.tick(title,MediaAccess.headline(access));Today.tick(artist,MediaAccess.detail(access));app.setText("NOW PLAYING");bar.setVisibility(GONE);
         if(!off&&!h.hub.lastPkg.isEmpty())art.setImageBitmap(h.icon(h.hub.lastPkg,Glint.dp(h,72)));
         else{if(placeholder==null)placeholder=MediaAccess.placeholder(h,Glint.dp(h,72),Glint.INK2);art.setImageBitmap(placeholder);}
-        backdrop.setImageDrawable(null);
         play.setImageDrawable(Glyphs.make(h,"play",Glint.INK));play.setContentDescription("Play");progress.setScaleX(0);
         prev.setVisibility(off?GONE:INVISIBLE);next.setVisibility(off?GONE:INVISIBLE);play.setVisibility(off?GONE:VISIBLE);turnOn.setVisibility(off?VISIBLE:GONE);
       }else{
         access=LiveHub.LIVE;
-        Today.tick(title,m.title);Today.tick(artist,m.artist);app.setText(m.app.toUpperCase(Locale.US));bar.setVisibility(m.duration>0?VISIBLE:GONE);
-        if(m.art!=null){art.setImageBitmap(m.art);backdrop.setImageBitmap(m.art);}else{art.setImageBitmap(h.icon(m.pkg,Glint.dp(h,72)));backdrop.setImageDrawable(null);}
+        Today.tick(title,m.title);Today.tick(artist,m.artist);app.setText(m.app.toUpperCase(Locale.US));bar.setVisibility(m.duration>0?VISIBLE:INVISIBLE);
+        if(m.art!=null){art.setImageBitmap(m.art);}else{art.setImageBitmap(h.icon(m.pkg,Glint.dp(h,72)));}
         play.setImageDrawable(Glyphs.make(h,m.playing?"pause":"play",Glint.INK));play.setContentDescription(m.playing?"Pause":"Play");
         // Only what the player supports; invisible (not gone) keeps Play centred where your thumb expects it.
         turnOn.setVisibility(GONE);play.setVisibility(VISIBLE);prev.setVisibility(m.canSkipPrevious()?VISIBLE:INVISIBLE);next.setVisibility(m.canSkipNext()?VISIBLE:INVISIBLE);
-        removeCallbacks(tick);post(tick);
+        updateProgress();if(m.playing&&isShown())postDelayed(tick,1000);
       }
       setContentDescription(m==null?"Now Playing. "+MediaAccess.headline(access)+". "+MediaAccess.detail(access):"Now Playing. "+m.title+(m.artist.isEmpty()?"":" by "+m.artist)+(m.playing?", playing":", paused"));
     }
+    @Override public void onVisibilityAggregated(boolean shown){
+      super.onVisibilityAggregated(shown);if(tick==null)return;
+      removeCallbacks(tick);if(shown&&media!=null)post(tick);
+    }
+    @Override protected void onDetachedFromWindow(){removeCallbacks(tick);super.onDetachedFromWindow();}
     void updateProgress(){
       if(media==null||media.duration<=0){progress.setScaleX(0);return;}
       progress.setScaleX(Math.max(0,Math.min(1,media.positionNow()/(float)media.duration)));

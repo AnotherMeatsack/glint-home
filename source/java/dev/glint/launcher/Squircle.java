@@ -251,15 +251,45 @@ final class Squircle {
 
   /** A folder: iPhone's frosted plate with up to nine of its apps in a 3×3. */
   static Bitmap folderIcon(Context c,String pkg,int px){
-    Folders.Folder f=Folders.get(c,pkg);
+    Folders.Folder f=Folders.get(c,pkg);String[] inside=new String[f==null?0:Math.min(9,f.apps.size())];
+    for(int i=0;i<inside.length;i++)inside[i]=f.apps.get(i).pkg;
+    return folder(c,inside,px,true);
+  }
+  /**
+   * A folder's apps in a 3×3. {@code plate}: on the baked frosted plate, for copies that can't be live glass (a
+   * dragged sprite, a pile). Home and the dock draw the apps alone and put live glass behind them ({@link #glassFolder}),
+   * so a folder is the same clear glass as the widgets and the dock.
+   */
+  static Bitmap folder(Context c,String[] inside,int px,boolean plate){
     Bitmap b=Bitmap.createBitmap(px,px,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(b);Path mask=icon(px);
-    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setShader(new LinearGradient(0,0,0,px,0x66A8A8B4,0x4A6E6E7A,Shader.TileMode.CLAMP));cv.drawPath(mask,p);
+    if(plate){Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setShader(new LinearGradient(0,0,0,px,0x66A8A8B4,0x4A6E6E7A,Shader.TileMode.CLAMP));cv.drawPath(mask,p);}
     float cell=px*0.24f,gap=px*0.055f,start=(px-(cell*3+gap*2))/2f;
-    if(f!=null)for(int i=0;i<Math.min(9,f.apps.size());i++){Bitmap mini=app(c,f.apps.get(i).pkg,Math.round(cell));cv.drawBitmap(mini,start+(i%3)*(cell+gap),start+(i/3)*(cell+gap),null);}
-    Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG);edge.setStyle(Paint.Style.STROKE);edge.setStrokeWidth(Math.max(2f,px/48f));
-    edge.setShader(new LinearGradient(0,0,px,px,new int[]{0x99FFFFFF,0x1FFFFFFF,0x0AFFFFFF,0x33FFFFFF},new float[]{0,.3f,.65f,1},Shader.TileMode.CLAMP));
-    cv.save();cv.clipPath(mask);cv.drawPath(mask,edge);cv.restore();
+    for(int i=0;i<Math.min(9,inside.length);i++){Bitmap mini=app(c,inside[i],Math.round(cell));cv.drawBitmap(mini,start+(i%3)*(cell+gap),start+(i/3)*(cell+gap),null);}
+    if(plate){
+      Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG);edge.setStyle(Paint.Style.STROKE);edge.setStrokeWidth(Math.max(2f,px/48f));
+      edge.setShader(new LinearGradient(0,0,px,px,new int[]{0x99FFFFFF,0x1FFFFFFF,0x0AFFFFFF,0x33FFFFFF},new float[]{0,.3f,.65f,1},Shader.TileMode.CLAMP));
+      cv.save();cv.clipPath(mask);cv.drawPath(mask,edge);cv.restore();
+    }
     return b;
+  }
+  /** A folder's apps without the plate, cached, for a tile that carries live glass. */
+  static Bitmap folderApps(Context c,String pkg,int px){
+    String key="glass|"+key(c,pkg,px);Bitmap hit=cache.get(key);if(hit!=null)return hit;
+    Folders.Folder f=Folders.get(c,pkg);String[] inside=new String[f==null?0:Math.min(9,f.apps.size())];
+    for(int i=0;i<inside.length;i++)inside[i]=f.apps.get(i).pkg;
+    Bitmap b=folder(c,inside,px,false);cache.put(key,b);return b;
+  }
+  /**
+   * Makes an icon view a folder of live glass: the same material as the widgets and the dock (one tint over a photo,
+   * see {@link LiquidGlass#overPhoto}), clipped to the icon's shape, with no baked shadow under it (it would show
+   * through the clear glass as a dark smudge).
+   */
+  static void glassFolder(IconView v,int px){
+    v.glass=true;v.shadow=false;
+    float r=iconRadius(px)/v.getResources().getDisplayMetrics().density;
+    LiquidGlass.apply(v,r,LiquidGlass.Style.REGULAR,Glint.CARD_TINT);
+    v.setOutlineProvider(new android.view.ViewOutlineProvider(){public void getOutline(android.view.View view,Outline o){o.setPath(icon(view.getWidth()));o.setAlpha(0.5f);}});
+    v.setClipToOutline(true);
   }
 
   /** The shared light and lit rim, for icons drawn elsewhere (Glint Glass). */

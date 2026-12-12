@@ -16,6 +16,10 @@ final class IconView extends ImageView {
   private static final SparseArray<Bitmap> SHADOWS=new SparseArray<>();
   private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   boolean shadow=true;
+  /** A folder of live glass (see {@link Squircle#glassFolder}): pressing shades the whole plate, not just the apps on it. */
+  boolean glass;int shade;
+  private final Paint shadePaint=new Paint(Paint.ANTI_ALIAS_FLAG);private Path shadePath;private int shadeSize;
+  void shade(int alpha){alpha=Math.max(0,Math.min(255,alpha));if(alpha!=shade){shade=alpha;invalidate();}}
 
   IconView(Context c){super(c);}
 
@@ -47,5 +51,9 @@ final class IconView extends ImageView {
     int w=getWidth();
     if(shadow&&w>0&&getDrawable()!=null){Bitmap s=shadow(getContext(),w);float pad=(s.getWidth()-w)/2f;c.drawBitmap(s,-pad,-pad,paint);}
     super.onDraw(c);
+    if(glass&&shade>0&&w>0){
+      if(shadePath==null||shadeSize!=w){shadePath=Squircle.icon(w);shadeSize=w;}
+      shadePaint.setColor(shade<<24);c.drawPath(shadePath,shadePaint);
+    }
   }
 }

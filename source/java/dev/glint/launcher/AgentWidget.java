@@ -18,21 +18,21 @@ class AgentWidget extends FrameLayout {
     int verticalInset=dp(getResources().getConfiguration().fontScale>=1.5f?4:12);
     LinearLayout body=Today.column(h);body.setPadding(dp(15),verticalInset,dp(15),verticalInset);addView(body,new LayoutParams(-1,-1));
     LinearLayout providers=Today.row(h);
-    for(int k=0;k<tabs.length;k++){final String p=AgentWorkspace.PROVIDERS[k];TextView t=Glint.text(h,AgentWorkspace.name(p),11.5f,650,Glint.INK3);t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setPadding(dp(5),0,dp(5),0);t.setContentDescription("Show "+AgentWorkspace.name(p)+" workspace");t.setOnClickListener(v->{h.workspace().latest(p);refresh();Haptics.tick(v);});tabs[k]=t;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,textHeight(t,25,4),1);if(k>0)lp.leftMargin=dp(4);providers.addView(t,lp);}
+    for(int k=0;k<tabs.length;k++){final String p=AgentWorkspace.PROVIDERS[k];TextView t=Glint.text(h,AgentWorkspace.name(p),11.5f,650,Glint.INK);t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setPadding(dp(5),0,dp(5),0);t.setContentDescription("Show "+AgentWorkspace.name(p)+" workspace");t.setOnClickListener(v->{h.workspace().latest(p);refresh();Haptics.tick(v);});tabs[k]=t;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,textHeight(t,25,4),1);if(k>0)lp.leftMargin=dp(4);providers.addView(t,lp);}
     body.addView(providers);
     LinearLayout status=Today.row(h);signal=new Signal(h);status.addView(signal,new LinearLayout.LayoutParams(dp(19),dp(17)));
-    state=Glint.text(h,"",10.5f,600,Glint.INK2);state.setMaxLines(1);state.setEllipsize(TextUtils.TruncateAt.END);LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(0,textHeight(state,19,2),1);sl.leftMargin=dp(5);status.addView(state,sl);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,textHeight(state,19,2));sp.topMargin=dp(5);body.addView(status,sp);
+    state=Glint.text(h,"",11f,620,Glint.INK);state.setMaxLines(1);state.setEllipsize(TextUtils.TruncateAt.END);LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(0,textHeight(state,19,2),1);sl.leftMargin=dp(5);status.addView(state,sl);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,textHeight(state,19,2));sp.topMargin=dp(5);body.addView(status,sp);
     LinearLayout excerpt=Today.column(h);
     reading=Today.fitted(h,excerpt);reading.setVerticalFadingEdgeEnabled(false);
     body.addView(reading,new LinearLayout.LayoutParams(-1,0,1));
     title=new PausedMarquee(h);Glint.style(title,16,680,Glint.INK);title.setLineSpacing(0,1.04f);excerpt.addView(title);
     FrameLayout replyText=new FrameLayout(h);
     replyText.setPadding(0,dp(2),0,dp(2));excerpt.addView(replyText);
-    wrappedReply=Glint.text(h,"",12,450,Glint.INK2);
+    wrappedReply=Glint.text(h,"",12,480,Glint.INK);
     wrappedReply.setVisibility(INVISIBLE);
     wrappedReply.setOnClickListener(v->open(false));
     replyText.addView(wrappedReply,new LayoutParams(-1,-2));
-    summary=new PausedMarquee(h);Glint.style(summary,12,450,Glint.INK2);
+    summary=new PausedMarquee(h);Glint.style(summary,12,480,Glint.INK);
     replyText.addView(summary,new LayoutParams(-1,-2));
     // The wrapped text determines the scroll range while the resting preview keeps its familiar marquee.
     reading.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
@@ -54,7 +54,7 @@ class AgentWidget extends FrameLayout {
     usage.setVisibility(w.phoneOnly()||getResources().getConfiguration().fontScale>=1.5f?GONE:VISIBLE);
     if(usage.getVisibility()==VISIBLE)usage.refresh();
     String sig=item.key+item.phase+item.title+item.body+item.activity+w.connected();
-    state.setText(AgentWorkspace.name(item.provider)+" · "+item.phaseText()+" · "+item.source+(item.updated>0?" · "+Today.ago(item.updated):""));state.setTextColor(item.color());signal.set(item.running(),item.color());
+    state.setText(AgentWorkspace.name(item.provider)+" · "+item.phaseText()+" · "+item.source+(item.updated>0?" · "+Today.ago(item.updated):""));state.setTextColor(Glint.INK);signal.set(item.running(),item.color());
     if(!sig.equals(signature)){
       signature=sig;title.setText(item.title);
       boolean hasActivity=item.running()&&!item.activity.isEmpty();
@@ -69,7 +69,7 @@ class AgentWidget extends FrameLayout {
     boolean hasReply=!item.body.isEmpty()&&!item.phase.equals("empty"),kept=w.isKept(item);
     keep.setText(kept?"Kept":"Keep");keep.setEnabled(hasReply&&!kept);keep.setAlpha(hasReply?1:.4f);
     peek.setText(item.phase.equals("needs")&&!item.saved?"Review":"Peek");
-    for(int k=0;k<tabs.length;k++){boolean on=item.provider.equals(AgentWorkspace.PROVIDERS[k]);if(!Boolean.valueOf(on).equals(tabs[k].getTag())){tabs[k].setTag(on);tabs[k].setSelected(on);tabs[k].setTextColor(on?Glint.INK:Glint.INK3);tabs[k].setBackground(on?Glint.glass(h,12.5f,0x30FFFFFF):null);}}
+    for(int k=0;k<tabs.length;k++){boolean on=item.provider.equals(AgentWorkspace.PROVIDERS[k]);if(!Boolean.valueOf(on).equals(tabs[k].getTag())){tabs[k].setTag(on);tabs[k].setSelected(on);tabs[k].setTextColor(Glint.INK);tabs[k].setBackground(on?Glint.glass(h,12.5f,0x30FFFFFF):null);}}
     setContentDescription(AgentWorkspace.name(item.provider)+". "+item.phaseText()+". "+item.title+". Peek, reply, or keep this update.");
   }
   boolean polling;

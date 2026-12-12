@@ -207,6 +207,11 @@ final class PhotosUi {
       if(v<0)v=-rubber(-v);else if(v>max)v=max+rubber(v-max);return v;}
     static float rubber(float o){return (1-1/(o*0.55f+1))*0.6f;}
 
+    @Override protected void onDetachedFromWindow(){
+      removeCallbacks(liftLater);tracking=lifted=false;pressedAt=-1;
+      lift.snapQuiet(0);press.snapQuiet(0);pill.snapQuiet(selected);
+      super.onDetachedFromWindow();
+    }
     void liftUp(){
       if(lifted||!tracking)return;lifted=true;near=selected;
       if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
@@ -227,7 +232,7 @@ final class PhotosUi {
           removeCallbacks(liftLater);press.to(0);
           if(!tracking)return true;tracking=false;
           boolean up=e.getActionMasked()==MotionEvent.ACTION_UP;
-          if(lifted){lifted=false;lift.to(0);int k=Math.max(0,Math.min(labels.length-1,Math.round(pillX)));
+          if(lifted){lifted=false;lift.to(0);int k=slotAt(e.getX());
             if(up&&k!=selected)choose(k);else pill.tune(REST).to(selected);}
           else if(up&&Math.abs(e.getY()-downY)<getHeight()*1.5f)choose(slotAt(e.getX()));
           return true;}

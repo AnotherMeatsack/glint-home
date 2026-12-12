@@ -16,6 +16,49 @@ final class StudioMotion {
  static void press(View v){press(v,0.96f);}
  /** Pressed things sink immediately and spring back with a touch of life when released. */
  static void press(View v,float depth){v.setOnTouchListener((view,event)->{if(!enabled(view.getContext()))return false;switch(event.getActionMasked()){case MotionEvent.ACTION_DOWN:Spring.on(view,Spring.SCALE).tune(Spring.PRESS).to(depth);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:Spring.on(view,Spring.SCALE).tune(Spring.RELEASE).to(1);break;}return false;});}
+ // Toolbar ink has a short attack and a slightly longer return. Keep its motion separate
+ // from navigation and layout animators. A cancellation never generates a tap.
+ private static final float[] DIM={.15f,1f}, BRIGHTEN={.26f,1f};
+ static void pressFade(View v,float disabledAlpha){
+  final class Feedback implements View.OnTouchListener,View.OnAttachStateChangeListener {
+   Spring ink;
+   boolean tracking;
+   int slop;
+   @Override public boolean onTouch(View view,MotionEvent event){
+    switch(event.getActionMasked()){
+     case MotionEvent.ACTION_DOWN:
+      tracking=true;
+      slop=ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+      if(ink==null){
+       ink=new Spring(view,view.getAlpha(),value->view.setAlpha(view.isEnabled()?value:disabledAlpha),.002f);
+       view.addOnAttachStateChangeListener(this);
+      }
+      if(!ink.running)ink.value=view.getAlpha();
+      ink.tune(DIM).to(.56f);
+      break;
+     case MotionEvent.ACTION_MOVE:
+      if(event.getX()<-slop||event.getY()<-slop||event.getX()>view.getWidth()+slop||event.getY()>view.getHeight()+slop)release(false);
+      break;
+     case MotionEvent.ACTION_UP:release(true);break;
+     case MotionEvent.ACTION_CANCEL:release(false);break;
+    }
+    return false;
+   }
+   void release(boolean tap){
+    if(!tracking)return;
+    tracking=false;
+    // A very fast tap can finish before the first frame of the press.
+    if(tap&&ink.value>.9f&&enabled(v.getContext()))ink.snapQuiet(.9f);
+    ink.tune(BRIGHTEN).to(1f);
+   }
+   @Override public void onViewAttachedToWindow(View view){}
+   @Override public void onViewDetachedFromWindow(View view){
+    if(tracking||ink.running)ink.snapQuiet(1f);
+    tracking=false;
+   }
+  }
+  v.setOnTouchListener(new Feedback());
+ }
  static void enter(View v,int direction){
   v.animate().cancel();v.setTranslationX(0);v.setTranslationY(0);
   if(!enabled(v.getContext())){v.setAlpha(1);return;}

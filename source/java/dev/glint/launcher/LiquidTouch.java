@@ -225,10 +225,9 @@ final class LiquidTouch implements Choreographer.FrameCallback {
     if(down&&!host.allowed()){down=false;targetSize=0;}
     if(hovering&&!down&&!host.allowed()){hovering=false;targetSize=0;}
     float dt=lastFrame==0||parked?1/120f:Math.min(0.033f,Math.max(0.001f,(now-lastFrame)/1e9f));lastFrame=now;   // a parked drop resumes from a normal step
-    // Steps no longer than a 60 Hz frame. One 33 ms step made the stiff drop spring diverge (its damping term overshoots
-    // past h = 29 ms) to NaN, so under a sustained 30 fps the effect ran forever and never settled. At 60 and 120 Hz this
-    // is the same single step as before.
-    int n=Math.max(1,(int)Math.ceil(dt*60f-1e-3f));float h=dt/n;float[] s;
+    // Integrate in small, consistent steps on 60 and 120 Hz panels. Substeps only advance
+    // the five scalars below, with one shader update per display frame.
+    int n=Math.max(1,(int)Math.ceil(dt*240f-1e-3f));float h=dt/n;float[] s;
     for(int i=0;i<n;i++){
       // Drop: quick and slightly underdamped, so it lags a hair and settles with a tiny overshoot.
       s=spring(sv,ax,avx,fx,46f,0.74f,h);ax=s[0];avx=s[1];
@@ -239,7 +238,9 @@ final class LiquidTouch implements Choreographer.FrameCallback {
       // Size: pops in fast; leaving it wobbles (underdamped) down to nothing.
       s=spring(sv,size,sizeV,targetSize,targetSize>0?26f:19f,targetSize>0?0.62f:0.5f,h);size=s[0];sizeV=s[1];
     }
-    if(targetSize==0&&size<0.015f&&Math.abs(sizeV)<0.2f){size=sizeV=0;clear();return;}
+    // A spring can overshoot zero. Retire the lens on its first downward crossing so
+    // the invisible negative-radius phase cannot rebound into a tiny second flash.
+    if(targetSize==0&&size<0.015f&&sizeV<=0f){size=sizeV=0;clear();return;}
     boolean settled=targetSize>0&&Math.abs(ax-fx)+Math.abs(ay-fy)+Math.abs(bx-ax)+Math.abs(by-ay)<0.5f
         &&Math.abs(avx)+Math.abs(avy)+Math.abs(bvx)+Math.abs(bvy)<2f&&Math.abs(size-targetSize)<0.002f&&Math.abs(sizeV)<0.01f;
     // A pen held still over the glass: once everything has settled, the last frame stays and nothing re-runs.

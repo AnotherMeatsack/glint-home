@@ -152,7 +152,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     handler.postDelayed(()->{if(revealPending&&resumed&&!locked())reveal();},900);
   }
   @Override protected void onPause(){
-    super.onPause();resumed=false;syncWorkspaceUpdates();endEdgePreview();if(posture!=null)posture.hinge(false);
+    super.onPause();resumed=false;
+    if(music!=null)music.backdrop.stop();
+    if(todayView!=null)todayView.nowPlaying.backdrop.stop();
+    syncWorkspaceUpdates();endEdgePreview();if(posture!=null)posture.hinge(false);
     handler.removeCallbacks(revealInstalls);handler.removeCallbacks(offerSilentNavigation);
     if(homeDrag!=null)homeDrag.clear();
     if(liquid!=null)liquid.cancel();
@@ -551,7 +554,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
         wg.dimmer=()->Math.max(0.2,todayScrim==null||todayScrim.getVisibility()!=View.VISIBLE?0:todayScrim.getAlpha()*(0x8C/255f));
         card.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         stackWeather.glass(wg,0x99);
-        stackWeather.bind(WeatherFeed.get(this));card.setContentDescription("Weather");
+        stackWeather.bind(WeatherFeed.get(this));
         card.setOnClickListener(x->launch("@weather",x));
         WeatherFeed.listen(stackWeatherListener);
         v=card;break;}
@@ -686,8 +689,9 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
     dock.removeAllViews();dockCounts.clear();
     for(String pkg:dockApps()){
       FrameLayout cell=new FrameLayout(this);
-      IconView icon=new IconView(this);PenHover.mark(icon);int px=Glint.dp(this,60);icon.setImageBitmap(icon(pkg,px));
+      IconView icon=new IconView(this);PenHover.mark(icon);int px=Glint.dp(this,60);
       icon.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setPath(Squircle.icon(v.getWidth()));o.setAlpha(0.45f);}});cell.setClipChildren(false);
+      if(glassTile(pkg)){icon.setImageBitmap(tileIcon(pkg,px));Squircle.glassFolder(icon,px);}else icon.setImageBitmap(icon(pkg,px));
       cell.addView(icon,new FrameLayout.LayoutParams(px,px,Gravity.CENTER));
       TextView count=AppGrid.countBadge(this);FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,Glint.dp(this,22),Gravity.CENTER);cp.leftMargin=px/2-Glint.dp(this,5);cp.bottomMargin=px/2-Glint.dp(this,9);cell.addView(count,cp);   /* stays inside its slot, so the dock never clips it */dockCounts.put(pkg,count);if(badgesGated)count.setAlpha(0);
       cell.setContentDescription(label(pkg));cell.setTag(pkg);
@@ -1329,25 +1333,20 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   void setEditing(boolean on){editing(on);}
 
   @Override public Bitmap icon(String pkg,int px){
-    if(pkg.equals("@tools"))return folderIcon(px);
+    if(pkg.equals("@tools"))return folderIcon(px,true);
     return Squircle.app(this,pkg,px);
   }
+  /** Folders on Home and in the dock are live glass, the same material as the widgets and the dock. */
+  @Override public boolean glassTile(String pkg){return pkg!=null&&(pkg.equals("@tools")||Folders.is(pkg));}
+  @Override public Bitmap tileIcon(String pkg,int px){
+    if(pkg.equals("@tools"))return folderIcon(px,false);
+    return Folders.is(pkg)?Squircle.folderApps(this,pkg,px):icon(pkg,px);
+  }
 
-  Bitmap folderIcon(int px){
-    String key="@tools@"+px;Bitmap hit=Squircle.cache.get(key);if(hit!=null)return hit;
-    Bitmap b=Bitmap.createBitmap(px,px,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);
-    Path mask=Squircle.icon(px);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    // iPhone's folder plate in the dark: frosted grey glass, lit along its top edge.
-    p.setShader(new LinearGradient(0,0,0,px,0x66A8A8B4,0x4A6E6E7A,Shader.TileMode.CLAMP));c.drawPath(mask,p);p.setShader(null);
-    String[] inside={"@assistant","@code","@tool:Exposure desk","@tool:Horizon","@tool:Digital slate","com.samsung.android.app.galaxyraw","com.motioncam.pro","com.adobe.lrmobile","com.github.android"};
-    float cell=px*0.24f,gap=px*0.055f,start=(px-(cell*3+gap*2))/2f;
-    for(int i=0;i<9;i++){
-      Bitmap mini=Squircle.app(this,inside[i],Math.round(cell));
-      c.drawBitmap(mini,start+(i%3)*(cell+gap),start+(i/3)*(cell+gap),null);
-    }
-    Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG);edge.setStyle(Paint.Style.STROKE);edge.setStrokeWidth(Math.max(2f,px/48f));
-    edge.setShader(new LinearGradient(0,0,px,px,new int[]{0x99FFFFFF,0x1FFFFFFF,0x0AFFFFFF,0x33FFFFFF},new float[]{0,.3f,.65f,1},Shader.TileMode.CLAMP));
-    c.save();c.clipPath(mask);c.drawPath(mask,edge);c.restore();
+  static final String[] TOOLS_INSIDE={"@assistant","@code","@tool:Exposure desk","@tool:Horizon","@tool:Digital slate","com.samsung.android.app.galaxyraw","com.motioncam.pro","com.adobe.lrmobile","com.github.android"};
+  Bitmap folderIcon(int px,boolean plate){
+    String key="@tools@"+px+(plate?"":"|glass");Bitmap hit=Squircle.cache.get(key);if(hit!=null)return hit;
+    Bitmap b=Squircle.folder(this,TOOLS_INSIDE,px,plate);
     Squircle.cache.put(key,b);return b;
   }
 
@@ -1937,8 +1936,10 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
   IslandView.State weatherCard(long now){
     WeatherFeed.Now w=WeatherFeed.get(this);if(w==null||!w.valid())return null;
     IslandView.State s=new IslandView.State();s.key="wx:"+w.code+":"+Math.round(w.temp);s.icon=Glyphs.make(this,w.rain>0.05f||w.snow>0.05f||w.storm>0?"rain":w.cloud>0.5f?"cloud":"sun",w.cloud>0.5f||w.rain>0.05f?Glint.INK:0xFFFFC27A);
-    s.title=Math.round(w.temp)+"° "+w.condition;
-    String change="H:"+Math.round(w.high)+"° L:"+Math.round(w.low)+"°";
+    boolean fahrenheit=WeatherData.units(this).f;
+    s.key+=fahrenheit?"F":"C";
+    s.title=WeatherFeed.degrees(w.temp,fahrenheit)+"° "+w.condition;
+    String change="H:"+WeatherFeed.degrees(w.high,fahrenheit)+"° L:"+WeatherFeed.degrees(w.low,fahrenheit)+"°";
     java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("ha",Locale.US);
     boolean wet=w.rain>0.05f||w.snow>0.05f;
     for(int i=1;i<w.hours.size()&&i<8;i++){long[] h=w.hours.get(i);boolean hw=h[3]>=50||(h[2]>=51&&h[2]<=99);
@@ -2285,8 +2286,11 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       if(!item.pkg.startsWith("@"))actions.add(new Overlay.IconMenu.Action("App Info",Glyphs.make(this,"info",Glint.INK),()->start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+item.pkg)),null),false));
       actions.add(new Overlay.IconMenu.Action("Remove from Home",Glyphs.make(this,"minus",Glint.ALERT),()->removeItem(item),true));
     }else if(!item.pkg.startsWith("@"))actions.add(new Overlay.IconMenu.Action("App Info",Glyphs.make(this,"info",Glint.INK),()->start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+item.pkg)),null),false));
-    Bitmap b=icon(item.pkg,Math.max(1,r.width()));
+    boolean glass=glassTile(item.pkg);
+    Bitmap b=glass?tileIcon(item.pkg,Math.max(1,r.width())):icon(item.pkg,Math.max(1,r.width()));
     Overlay.IconMenu menu=new Overlay.IconMenu(this,b,r,actions);menu.lift=HomeDrag.LIFT_SCALE;
+    // A folder lifts as the same live glass it is on Home; a raised shadow would show through clear glass, so it lifts without one.
+    if(glass){LiquidGlass.apply(menu.lifted,Squircle.iconRadius(r.width())/getResources().getDisplayMetrics().density,LiquidGlass.Style.REGULAR,Glint.CARD_TINT);menu.lifted.setClipToOutline(true);menu.lifted.setElevation(0);}
     // The lifted copy stands in for the icon while the menu is up; the icon comes back however the menu ends.
     // Hidden with visibility, not alpha: an icon faded to 0 and back can stay blank (its page stops drawing it).
     menu.anchorView=anchor;anchor.setVisibility(View.INVISIBLE);show(menu);Runnable closed=menu.onClosed;menu.onClosed=()->{anchor.setVisibility(View.VISIBLE);if(closed!=null)closed.run();};
@@ -2745,7 +2749,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
       android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();g.setCornerRadius(Glint.dp(this,9));g.setColor(on?0xF2FFFFFF:0x00000000);cells[i].setBackground(g);
       cells[i].setTextColor(on?0xFF0A0A0C:allowed?Glint.INK:Glint.INK4);cells[i].setSelected(on);cells[i].setEnabled(allowed&&block.isEnabled());}};
     for(int i=0;i<options.length;i++){
-      final int at=i;TextView cell=Glint.text(this,options[i],15,on(i,selected)?640:520,Glint.INK);cell.setGravity(Gravity.CENTER);cells[i]=cell;
+      final int at=i;TextView cell=Glint.text(this,options[i],15,on(i,selected)?640:520,Glint.INK);cell.setGravity(Gravity.CENTER);cell.setShadowLayer(0,0,0,0);cells[i]=cell;
       cell.setContentDescription(title+", "+options[i]+(i<firstAllowed?", unavailable":""));
       cell.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View h,android.view.accessibility.AccessibilityNodeInfo n){super.onInitializeAccessibilityNodeInfo(h,n);n.setClassName("android.widget.RadioButton");n.setCheckable(true);n.setChecked(current[0]==at);}});
       cell.setOnClickListener(v->{if(at<firstAllowed||current[0]==at||!block.isEnabled())return;current[0]=at;paint.run();pick.accept(at);});
@@ -2990,6 +2994,7 @@ public class HomeActivity extends Activity implements Host, AppGrid.Host, LiveHu
 
   void requestCalendar(){requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},7);}
   @Override public void onRequestPermissionsResult(int code,String[] p,int[] r){super.onRequestPermissionsResult(code,p,r);if(code==8&&memories!=null){memories.loadedDay="";memories.update();}
+    if(code==MusicGlass.REQUEST)MusicGlass.permissionResult(this,r);
     if(code==7)restartCalendar();
     if(code==WatchPairing.REQUEST)WatchPairing.permissionsResult(this,r);
     if(code==9){

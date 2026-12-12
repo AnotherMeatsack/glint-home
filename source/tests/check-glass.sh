@@ -11,7 +11,7 @@ bt="$SDK/build-tools/36.1.0"; android="$SDK/platforms/android-36/android.jar"; a
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 mkdir "$out/classes" "$out/dex"
 "$bt/aapt2" link -o "$out/test.apk" -I "$android" --manifest tests/AndroidManifest.xml
-"$JDK/bin/javac" -classpath "$android:build/classes" -d "$out/classes" tests/GlassReleaseCheck.java
+"$JDK/bin/javac" -classpath "$android:build/classes" -d "$out/classes" tests/GlassReleaseCheck.java tests/FolderGlassCheck.java
 "$JDK/bin/jar" cf "$out/test.jar" -C "$out/classes" .
 "$bt/d8" --lib "$android" --classpath build/classes.jar --output "$out/dex" "$out/test.jar"
 (cd "$out/dex" && zip -q "$out/test.apk" classes.dex)
@@ -20,5 +20,7 @@ if [[ -z "${GLINT_KEYSTORE:-}" ]]; then GLINT_KEYSTORE=build/debug.keystore; exp
 "$bt/apksigner" sign --ks "$GLINT_KEYSTORE" --ks-pass env:GLINT_SIGNING_PASSWORD --out "$out/signed.apk" "$out/aligned.apk"
 "$adb" -s "$1" install --no-incremental -r build/Glint.apk
 "$adb" -s "$1" install --no-incremental -r "$out/signed.apk"
-result="$("$adb" -s "$1" shell am instrument -w dev.glint.launcher.tests/dev.glint.launcher.GlassReleaseCheck)"
-echo "$result"; [[ "$result" == *"result=passed"* ]]
+for check in GlassReleaseCheck FolderGlassCheck; do
+  result="$("$adb" -s "$1" shell am instrument -w "dev.glint.launcher.tests/dev.glint.launcher.$check")"
+  echo "$result"; [[ "$result" == *"result=passed"* ]]
+done

@@ -50,15 +50,7 @@ final class ClockUi {
   static GradientDrawable round(int color,float radiusPx){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(radiusPx);return g;}
 
   /** Bar buttons dim while touched and fade back, as on iPhone. */
-  static void pressFade(View v){
-    v.setOnTouchListener((view,e)->{
-      switch(e.getActionMasked()){
-        case MotionEvent.ACTION_DOWN:view.animate().cancel();view.setAlpha(0.3f);break;
-        case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:view.animate().alpha(view.isEnabled()?1f:0.35f).setDuration(240).start();break;
-      }
-      return false;
-    });
-  }
+  static void pressFade(View v){StudioMotion.pressFade(v,.35f);}
   static TextView barText(Context c,String s,int color,boolean bold,Runnable run){
     TextView t=text(c,s,17,bold?620:430,color);t.setGravity(Gravity.CENTER_VERTICAL);int p=dp(c,8);t.setPadding(p,0,p,0);t.setMinHeight(dp(c,44));
     t.setContentDescription(s);t.setOnClickListener(v->{if(run!=null)run.run();});pressFade(t);return t;

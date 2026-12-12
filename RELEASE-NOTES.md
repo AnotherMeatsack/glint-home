@@ -1,3 +1,20 @@
+# Glint 1.5.5 — Music and glass
+
+## Now Playing
+
+- Tap the waveform on Home or the widget page to try **Flow** or **Spectrum**. Both take their colors from the album cover. Play lifts the light with a small bounce. Pause lets it sink to a thin line. Tap again mid-fade and it picks up where you left it.
+- Motion follows playback by default. Optional **Live audio for Apple Music** uses Android’s mixed output and requires microphone permission. Other apps can be audible in that mix. Levels stay on the phone. A green dot shows when live levels are available.
+
+## Details you can feel
+
+- A folder keeps its glass as you lift it, and pressing anywhere on the tile shades the whole surface. The reflection follows your finger and settles smoothly through quick taps.
+- Clock and Photos land on the tab where you lift your finger. Toolbar buttons in Clock, Calendar, Notes, Mail and Glint Browser ease back after a tap or a canceled gesture.
+- The assistant has brighter text. The weather widget respects your temperature units and keeps the current hour, daily range and spoken forecast in sync.
+
+## Install or upgrade
+
+Open [Glint-1.5.5.apk](downloads/Glint-1.5.5.apk) on Android 12 or later. Existing users can also open **Settings → Glint updates** and install over their current copy to keep their layout. On a new phone, open Glint to try search before choosing your default Home. Notification access enables player controls. Live audio stays off until you enable it.
+
 # Glint 1.5.2 — Clear glass and iPhone motion
 
 ## Glass that looks like glass

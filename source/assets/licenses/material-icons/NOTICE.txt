@@ -1,4 +1,4 @@
 Phone receiver glyph adapted from Google Material Design Icons (communication/call, 24px).
 https://github.com/google/material-design-icons
 Licensed under the Apache License, Version 2.0. The receiver is rendered in white,
-scaled and centered on Rose Studio's green icon tile; the original SVG path is retained.
+scaled and centered on Glint's green icon tile. The original SVG path is retained.

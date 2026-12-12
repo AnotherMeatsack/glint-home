@@ -12,4 +12,7 @@
  <instrumentation android:name="dev.glint.launcher.NavigationSetupCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.AdaptiveCheck" android:targetPackage="dev.glint.launcher"/>
  <instrumentation android:name="dev.glint.launcher.AppearanceCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.MusicGlassCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.AppMotionCheck" android:targetPackage="dev.glint.launcher"/>
+ <instrumentation android:name="dev.glint.launcher.FolderGlassCheck" android:targetPackage="dev.glint.launcher"/>
 </manifest>

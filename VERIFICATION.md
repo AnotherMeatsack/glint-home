@@ -1,5 +1,15 @@
 # Glint verification history
 
+## Version 1.5.5 music and glass
+
+All checks below ran on a disposable Android 13 emulator. The development APK and the signed public APK had identical app payloads. Their signatures differ.
+
+- The music suite passed 78 checks covering Flow, Spectrum, the widget page, off-screen behavior and the transition back to rest. A fixed-step test exercised play, pause and interrupted motion at simulated 30, 60, 90 and 120 Hz.
+- A separate run passed 46 checks using generated tones, a local media session and a simulated remote route. The Android output visualizer returned a signal. The [silent preview](media/music-motion.mp4) uses Android views, a captured glass background, sample artwork and fixed time steps. It does not measure frame pacing or establish Apple Music compatibility on any particular phone.
+- Clock, the Photos tab bar and the shared toolbar handlers passed 35 gesture and feedback assertions. These exercises cover the targeted controls, including cancellation and Reduce Motion. They do not exercise every screen in each app.
+- Glass and weather passed 41 checks, folders 40, and launch and return 297 across 12 launches. Adaptive layouts, appearance, navigation setup, Library, layout history, icon packs, dock drag and stack resizing also passed.
+- Installed 1.5.2 from GitHub, wrote marker preferences, then installed the official 1.5.5 APK in place. The markers survived, the installed APK matched the release checksum and Home launched. A separate fresh install displayed the welcome sheet.
+
 ## Version 1.5.2 clear glass and iPhone motion
 
 - **Glass** (Android 13 emulator, bright green photo wallpaper): the widget, Search and dock are clear glass that shows the photo, all matching, with light words readable through their shadow.

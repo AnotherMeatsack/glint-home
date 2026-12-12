@@ -62,7 +62,7 @@ final class CalUi {
     s.setExitFadeDuration(220);return s;
   }
   /** Buttons and bar items dim while touched. */
-  static void pressFade(View v){v.setOnTouchListener((view,e)->{switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:view.animate().cancel();view.setAlpha(0.35f);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:if(StudioMotion.enabled(view.getContext()))view.animate().alpha(view.isEnabled()?1f:0.35f).setDuration(220).start();else view.setAlpha(view.isEnabled()?1f:0.35f);break;}return false;});}
+  static void pressFade(View v){StudioMotion.pressFade(v,.35f);}
   /** Glass buttons sink a little and spring back. */
   static void pressScale(View v){StudioMotion.press(v,0.92f);}
 

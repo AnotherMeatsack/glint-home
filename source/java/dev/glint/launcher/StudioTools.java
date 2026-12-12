@@ -190,7 +190,7 @@ final class StudioTools {
   }
   void slate() {
     LinearLayout l = panel("");
-    EditText project = input(l, "Project", prefs.getString("project", "ROSE STUDIO"), 1),
+    EditText project = input(l, "Project", prefs.getString("project", "GLINT"), 1),
              scene = input(l, "Scene", prefs.getString("scene", "01"), 1),
              take = input(l, "Take", prefs.getString("take", "1"), 2);
     new StudioDialogBuilder(a)

@@ -50,7 +50,7 @@ final class NotesUi {
   static int hairPx(Context c){return Math.max(1,Math.round(c.getResources().getDisplayMetrics().density*0.33f));}
 
   /** iPhone bar buttons dim while touched instead of scaling. */
-  static void pressFade(View v){v.setOnTouchListener((view,e)->{switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:view.animate().cancel();view.setAlpha(0.35f);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:if(StudioMotion.enabled(view.getContext()))view.animate().alpha(view.isEnabled()?1f:0.35f).setDuration(220).start();else view.setAlpha(1);break;}return false;});}
+  static void pressFade(View v){StudioMotion.pressFade(v,.35f);}
   /** Tiles and round buttons sink a little and spring back. */
   static void pressScale(View v,float depth){StudioMotion.press(v,depth);}
 

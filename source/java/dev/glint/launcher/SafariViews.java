@@ -34,7 +34,7 @@ final class SafariViews {
   static Drawable pressable(int color,float radiusPx){return new RippleDrawable(ColorStateList.valueOf(P.press),color==0?null:round(color,radiusPx),round(0xFFFFFFFF,radiusPx));}
   static View hairline(Context c){View v=new View(c);v.setBackgroundColor(P.sep);v.setLayoutParams(new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(c.getResources().getDisplayMetrics().density*0.33f))));return v;}
   /** Bar buttons dim while touched, like UIKit. */
-  static void pressFade(View v){v.setOnTouchListener((view,e)->{switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:view.animate().cancel();view.setAlpha(0.3f);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:if(StudioMotion.enabled(view.getContext()))view.animate().alpha(view.isEnabled()?1f:0.3f).setDuration(220).start();else view.setAlpha(view.isEnabled()?1f:0.3f);break;}return false;});}
+  static void pressFade(View v){StudioMotion.pressFade(v,.3f);}
   static Rect rectIn(View v,View host){int[] a=new int[2],b=new int[2];v.getLocationInWindow(a);host.getLocationInWindow(b);return new Rect(a[0]-b[0],a[1]-b[1],a[0]-b[0]+v.getWidth(),a[1]-b[1]+v.getHeight());}
 
   // ------------------------------------------------------------------------------------------------------------

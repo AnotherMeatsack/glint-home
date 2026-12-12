@@ -162,8 +162,15 @@ public class ClockActivity extends Activity implements ClockNav.SheetHost {
     float rubber(float o){return (1-1/(o*0.55f+1))*0.6f;}
     void liftUp(){if(lifted||!tracking)return;lifted=true;near=current;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);Haptics.tick(this);lift.to(1);spring.tune(FOLLOW).to(pillFor(downX));}
     void follow(float x){spring.tune(FOLLOW).to(pillFor(x));int n=slotAt(x);if(n!=near){near=n;Haptics.tick(this);tintTo(n);}}
-    void settle(boolean up){
-      tracking=false;if(!lifted)return;lifted=false;lift.to(0);int k=Math.max(0,Math.min(3,Math.round(pos)));
+    // The glass follows the finger with a spring and can still be a whole tab behind at release.
+    @Override protected void onDetachedFromWindow(){
+      removeCallbacks(liftLater);tracking=lifted=false;
+      lift.snapQuiet(0);spring.snapQuiet(Math.max(0,current));
+      if(current>=0)tintTo(current);
+      super.onDetachedFromWindow();
+    }
+    void settle(boolean up,float releaseX){
+      tracking=false;if(!lifted)return;lifted=false;lift.to(0);int k=slotAt(releaseX);
       if(up&&k!=current){Haptics.tick(this);ClockActivity.this.select(k,true);}else{spring.tune(REST).to(current);tintTo(current);}
     }
     void tintTo(int i){for(int k=0;k<4;k++){boolean on=k==i;int col=on?p.orange:p.label;ClockUi.Glyph g=new ClockUi.Glyph(glyphs[k]+(on?".fill":""),col);g.knock=p.dark?0xFF000000:0xFFFFFFFF;g.weight=1.7f;icons[k].setImageDrawable(g);labels[k].setTextColor(col);}}
@@ -173,14 +180,14 @@ public class ClockActivity extends Activity implements ClockNav.SheetHost {
         case MotionEvent.ACTION_MOVE:{float dx=e.getX()-downX,dy=e.getY()-downY;
           if(!lifted&&Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)){removeCallbacks(liftLater);liftUp();}
           if(lifted){follow(e.getX());return true;}return false;}
-        case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:removeCallbacks(liftLater);if(lifted){settle(e.getActionMasked()==MotionEvent.ACTION_UP);return true;}tracking=false;return false;
+        case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:removeCallbacks(liftLater);if(lifted){settle(e.getActionMasked()==MotionEvent.ACTION_UP,e.getX());return true;}tracking=false;return false;
       }
       return false;
     }
     @Override public boolean onTouchEvent(MotionEvent e){
       switch(e.getActionMasked()){
         case MotionEvent.ACTION_MOVE:if(lifted)follow(e.getX());return true;
-        case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:removeCallbacks(liftLater);settle(e.getActionMasked()==MotionEvent.ACTION_UP);return true;
+        case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:removeCallbacks(liftLater);settle(e.getActionMasked()==MotionEvent.ACTION_UP,e.getX());return true;
       }
       return true;
     }
@@ -212,9 +219,9 @@ public class ClockActivity extends Activity implements ClockNav.SheetHost {
       }catch(Throwable t){lensFailed=true;return false;}
     }
     void select(int i,boolean animate){
-      for(int k=0;k<4;k++){boolean on=k==i;int col=on?p.orange:p.label;ClockUi.Glyph g=new ClockUi.Glyph(glyphs[k]+(on?".fill":""),col);g.knock=p.dark?0xFF000000:0xFFFFFFFF;g.weight=1.7f;icons[k].setImageDrawable(g);labels[k].setTextColor(col);icons[k].getParent().requestLayout();
+      for(int k=0;k<4;k++){boolean on=k==i;int col=on?p.orange:p.label;ClockUi.Glyph g=new ClockUi.Glyph(glyphs[k]+(on?".fill":""),col);g.knock=p.dark?0xFF000000:0xFFFFFFFF;g.weight=1.7f;icons[k].setImageDrawable(g);labels[k].setTextColor(col);
         ((View)icons[k].getParent()).setSelected(on);}
-      if(animate)spring.to(i);else spring.snapQuiet(i);
+      if(animate)spring.tune(REST).to(i);else spring.snapQuiet(i);
     }
     @Override protected void onDraw(Canvas c){
       int w=getWidth(),h=getHeight();
