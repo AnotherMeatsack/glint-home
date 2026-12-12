@@ -259,6 +259,9 @@ public final class MusicGlassCheck extends Instrumentation {
       return;
     }
     capture("flow");
+    main(() -> { style(3); play(warm,true); });
+    capture("halo");
+    main(() -> require(home.music.backdrop.style==3&&home.music.backdrop.running,"Halo stopped"));
     main(() -> { style(2); play(cool,true); });
     capture("spectrum");
     main(() -> {

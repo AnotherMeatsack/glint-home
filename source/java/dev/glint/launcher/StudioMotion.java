@@ -15,7 +15,45 @@ final class StudioMotion {
  static boolean rich(Context c){if(!enabled(c))return false;PowerManager pm=c.getSystemService(PowerManager.class);return pm==null||!pm.isPowerSaveMode();}
  static void press(View v){press(v,0.96f);}
  /** Pressed things sink immediately and spring back with a touch of life when released. */
- static void press(View v,float depth){v.setOnTouchListener((view,event)->{if(!enabled(view.getContext()))return false;switch(event.getActionMasked()){case MotionEvent.ACTION_DOWN:Spring.on(view,Spring.SCALE).tune(Spring.PRESS).to(depth);break;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:Spring.on(view,Spring.SCALE).tune(Spring.RELEASE).to(1);break;}return false;});}
+ static void press(View v,float depth){
+  final class Touch implements View.OnTouchListener,View.OnAttachStateChangeListener {
+   Spring scale;
+   boolean tracking;
+   int slop;
+   @Override public boolean onTouch(View view,MotionEvent event){
+    switch(event.getActionMasked()){
+     case MotionEvent.ACTION_DOWN:
+      if(!enabled(view.getContext())||!view.isEnabled())break;
+      if(scale==null)view.addOnAttachStateChangeListener(this);
+      scale=Spring.on(view,Spring.SCALE);
+      tracking=true;
+      slop=ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+      scale.tune(Spring.PRESS).to(depth);
+      break;
+     case MotionEvent.ACTION_MOVE:
+      if(event.getX()<-slop||event.getY()<-slop||event.getX()>view.getWidth()+slop||event.getY()>view.getHeight()+slop)release(false);
+      break;
+     case MotionEvent.ACTION_UP:release(true);break;
+     case MotionEvent.ACTION_CANCEL:release(false);break;
+    }
+    return false;
+   }
+   void release(boolean tap){
+    if(!tracking)return;
+    tracking=false;
+    // A short tap can finish between refreshes. Give it a small, bounded first frame.
+    float imprint=1f-Math.min(.024f,Math.max(0f,(1f-depth)*.35f));
+    if(tap&&scale.value>imprint&&scale.target==depth&&enabled(v.getContext()))scale.snapQuiet(imprint);
+    scale.tune(tap?Spring.RELEASE:Spring.SNAPPY).to(1f);
+   }
+   @Override public void onViewAttachedToWindow(View view){}
+   @Override public void onViewDetachedFromWindow(View view){
+    if(scale!=null&&(tracking||scale.running&&scale.target==1f))scale.snapQuiet(1f);
+    tracking=false;
+   }
+  }
+  v.setOnTouchListener(new Touch());
+ }
  // Toolbar ink has a short attack and a slightly longer return. Keep its motion separate
  // from navigation and layout animators. A cancellation never generates a tap.
  private static final float[] DIM={.15f,1f}, BRIGHTEN={.26f,1f};

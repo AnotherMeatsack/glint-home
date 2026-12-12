@@ -4,9 +4,9 @@
 
 If you moved from iPhone to Galaxy and still reach for Spotlight or swipe all the way to your App Library, Glint gives those gestures a home on Android. Pull down to find an installed app, carry a handful of icons to a new page, or swipe past your last page to browse folders. Your Android apps open with their own data.
 
-**[Download Glint 1.5.5 for Android](downloads/Glint-1.5.5.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
+**[Download Glint 1.5.6 for Android](downloads/Glint-1.5.6.apk)** · **[Watch the gesture demo](media/glint-demo.mp4)** · [What access does Glint use?](PRIVACY.md)
 
-**New in 1.5.5** · The Now Playing widget picks up colors from the album cover. Translucent ribbons lift as playback starts and drift to rest on pause. [Watch Flow and Spectrum](media/music-motion.mp4) in a silent preview with sample artwork.
+**New in 1.5.6** · Tap the waveform in Now Playing and select **Halo** for translucent rings that follow playback. Flow remains the default. Quick taps now give a small press response even between display frames.
 
 Tap the waveform in Now Playing to choose **Flow**, **Spectrum** or **Off**. The choice applies on Home and the widget page. Enable notification access so Glint can follow a player. Playback motion works without microphone permission. To follow the levels of local Apple Music playback, enable **Live audio for Apple Music** in that same menu. A green dot means Glint is receiving a signal. See [audio and privacy](PRIVACY.md) for details.
 

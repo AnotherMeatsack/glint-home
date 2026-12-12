@@ -93,7 +93,7 @@ final class MusicGlass extends View implements OutputSpectrum.Listener {
   }
   void sync(){
     int choice=h.prefs.getInt(STYLE,1);
-    style=choice>=0&&choice<=2?choice:1;
+    style=choice>=0&&choice<=3?choice:1;
     optIn=h.prefs.getBoolean(AUDIO,false);
     if(optIn&&!permitted()){
       optIn=false;h.prefs.edit().remove(AUDIO).apply();
@@ -235,6 +235,7 @@ final class MusicGlass extends View implements OutputSpectrum.Listener {
     radius*=.095f+.905f*motion.lift;
     c.save();c.clipRect(0,top,w,bottom);
     if(style==1)ribbons(c,w,middle,radius,t,low,body,air,opacity);
+    else if(style==3)halo(c,w,middle,radius,t,low,body,air,opacity);
     else spectrum(c,w,middle,radius,t,low,body,air,opacity);
     c.restore();
   }
@@ -280,6 +281,30 @@ final class MusicGlass extends View implements OutputSpectrum.Listener {
       }
     }
   }
+  // Each band lights a pair of arcs on the same shallow ellipse. Use the existing
+  // album gradient and the float drawArc overload to keep the animation allocation-free.
+  private void halo(Canvas c,float w,float y,float a,double t,float low,float body,float air,float opacity){
+    ink.setStyle(Paint.Style.STROKE);
+    float x=w*.5f;
+    for(int i=0;i<3;i++){
+      float level=i==0?low:i==1?body:air;
+      float pulse=.5f+.5f*(float)Math.sin(t*(2.1+i*.45)+i*1.8);
+      float ry=a*(.35f+i*.21f+.12f*level+.055f*pulse);
+      float rx=w*(.18f+i*.089f+.044f*level+.013f*pulse);
+      float start=(float)((t*(i==1?-34:23+i*9)+i*57)%360);
+      float sweep=56+53*level+18*pulse;
+      ink.setStrokeWidth(.8f*d);ink.setAlpha(Math.round(36*opacity));
+      c.drawOval(x-rx,y-ry,x+rx,y+ry,ink);
+      for(int j=0;j<2;j++){
+        float angle=start+j*180;
+        ink.setStrokeWidth((3.6f+2*level)*d);ink.setAlpha(Math.round((13+13*level)*opacity));
+        c.drawArc(x-rx,y-ry,x+rx,y+ry,angle,sweep,false,ink);
+        ink.setStrokeWidth((.75f+.55f*level)*d);ink.setAlpha(Math.round((99+72*level)*opacity));
+        c.drawArc(x-rx,y-ry,x+rx,y+ry,angle,sweep,false,ink);
+      }
+    }
+  }
+
   private void spectrum(Canvas c,float w,float y,float a,double t,float low,float body,float air,float opacity){
     ink.setStyle(Paint.Style.STROKE);
     int count=Math.max(18,Math.min(84,Math.round(w/(4.8f*d))));
@@ -323,7 +348,7 @@ final class MusicGlass extends View implements OutputSpectrum.Listener {
     String status=style==0?"The visualizer is off.":!StudioMotion.rich(h)?"Motion pauses with Reduced Motion or Battery Saver.":
         live?"Live · Reacting to the phone’s audio output.":optIn&&(!permitted()||unavailable||remote)?"Using playback motion. Live audio is unavailable.":
         optIn&&apple()?"Playback motion until an audio signal arrives.":"Playback motion follows the player’s clock.";
-    h.segmented(s,"Effect",new String[]{"Off","Flow","Spectrum"},style,i->{
+    h.segmented(s,"Effect",new String[]{"Off","Flow","Spectrum","Halo"},style,i->{
       h.prefs.edit().putInt(STYLE,i).apply();refresh(h);s.close();
     },status);
     h.switchRow(s,"Live audio for Apple Music",optIn&&permitted(),on->{

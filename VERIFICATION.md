@@ -1,5 +1,9 @@
 # Glint verification history
 
+## Version 1.5.6
+
+Android 13 emulator checks passed for Now Playing including Halo and app toolbar gestures. Visual checks use synthetic music. Hardware audio response and refresh rate were not measured.
+
 ## Version 1.5.5 music and glass
 
 All checks below ran on a disposable Android 13 emulator. The development APK and the signed public APK had identical app payloads. Their signatures differ.
